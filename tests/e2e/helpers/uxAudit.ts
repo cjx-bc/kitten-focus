@@ -28,12 +28,17 @@ export interface ForbiddenStringResult {
 
 export interface BrandSpecAuditResult {
   tokens: {
+    bgPaper: string
+    bgPaperDeep: string
+    surfaceCard: string
     white: string
     surface: string
     ink: string
     muted: string
+    mutedSurface: string
     line: string
     accent: string
+    accentCrimson: string
   }
   scrollWidth: number
   innerWidth: number
@@ -441,12 +446,17 @@ export async function auditBrandSpec(
     }
 
     const tokens = {
+      bgPaper: resolveTokenColor('--bg-paper'),
+      bgPaperDeep: resolveTokenColor('--bg-paper-deep'),
+      surfaceCard: resolveTokenColor('--surface-card'),
       white: resolveTokenColor('--white'),
       surface: resolveTokenColor('--surface'),
       ink: resolveTokenColor('--ink'),
       muted: resolveTokenColor('--muted'),
+      mutedSurface: resolveTokenColor('--muted-surface'),
       line: resolveTokenColor('--line'),
       accent: resolveTokenColor('--accent'),
+      accentCrimson: resolveTokenColor('--accent-crimson'),
     }
 
     const appShell = document.querySelector('.app-shell') as HTMLElement | null
@@ -660,24 +670,51 @@ export async function auditBrandSpec(
     }
   }, { checkPageMargins, checkCards, checkTimers })
 
+  const isRgbaMatch = (value: string, r: number, g: number, b: number, alpha: number): boolean => {
+    const m = value.match(/^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*(?:,\s*([0-9.]+)\s*)?\)$/i)
+    if (!m) return false
+    const actualA = m[4] === undefined ? 1 : parseFloat(m[4])
+    return (
+      Number(m[1]) === r &&
+      Number(m[2]) === g &&
+      Number(m[3]) === b &&
+      Math.abs(actualA - alpha) <= 0.01
+    )
+  }
+
   const violations: UxViolation[] = []
-  if (raw.tokens.white !== 'rgb(255, 255, 255)') {
-    violations.push({ code: 'TOKEN_WHITE', message: `--white expected rgb(255, 255, 255), got ${raw.tokens.white}` })
+  if (raw.tokens.bgPaper !== 'rgb(250, 248, 244)') {
+    violations.push({ code: 'TOKEN_BG_PAPER', message: `--bg-paper expected rgb(250, 248, 244) (#FAF8F4), got ${raw.tokens.bgPaper}` })
   }
-  if (raw.tokens.surface !== 'rgb(245, 245, 245)') {
-    violations.push({ code: 'TOKEN_SURFACE', message: `--surface expected rgb(245, 245, 245), got ${raw.tokens.surface}` })
+  if (raw.tokens.bgPaperDeep !== 'rgb(243, 239, 232)') {
+    violations.push({ code: 'TOKEN_BG_PAPER_DEEP', message: `--bg-paper-deep expected rgb(243, 239, 232) (#F3EFE8), got ${raw.tokens.bgPaperDeep}` })
   }
-  if (raw.tokens.ink !== 'rgb(34, 34, 34)') {
-    violations.push({ code: 'TOKEN_INK', message: `--ink expected rgb(34, 34, 34), got ${raw.tokens.ink}` })
+  if (raw.tokens.surfaceCard !== 'rgb(255, 255, 255)') {
+    violations.push({ code: 'TOKEN_SURFACE_CARD', message: `--surface-card expected rgb(255, 255, 255) (#FFFFFF), got ${raw.tokens.surfaceCard}` })
   }
-  if (raw.tokens.muted !== 'rgb(115, 115, 120)') {
-    violations.push({ code: 'TOKEN_MUTED', message: `--muted expected rgb(115, 115, 120) (#737378), got ${raw.tokens.muted}` })
+  if (raw.tokens.white !== 'rgb(250, 248, 244)') {
+    violations.push({ code: 'TOKEN_WHITE', message: `--white expected rgb(250, 248, 244) (#FAF8F4), got ${raw.tokens.white}` })
   }
-  if (raw.tokens.line !== 'rgb(234, 234, 234)') {
-    violations.push({ code: 'TOKEN_LINE', message: `--line expected rgb(234, 234, 234), got ${raw.tokens.line}` })
+  if (raw.tokens.surface !== 'rgb(239, 236, 229)') {
+    violations.push({ code: 'TOKEN_SURFACE', message: `--surface expected rgb(239, 236, 229) (#EFECE5), got ${raw.tokens.surface}` })
   }
-  if (raw.tokens.accent !== 'rgb(239, 78, 54)') {
-    violations.push({ code: 'TOKEN_ACCENT', message: `--accent expected rgb(239, 78, 54), got ${raw.tokens.accent}` })
+  if (raw.tokens.ink !== 'rgb(30, 29, 27)') {
+    violations.push({ code: 'TOKEN_INK', message: `--ink expected rgb(30, 29, 27) (#1E1D1B), got ${raw.tokens.ink}` })
+  }
+  if (raw.tokens.muted !== 'rgb(110, 106, 99)') {
+    violations.push({ code: 'TOKEN_MUTED', message: `--muted expected rgb(110, 106, 99) (#6E6A63), got ${raw.tokens.muted}` })
+  }
+  if (raw.tokens.mutedSurface !== 'rgb(94, 90, 83)') {
+    violations.push({ code: 'TOKEN_MUTED_SURFACE', message: `--muted-surface expected rgb(94, 90, 83) (#5E5A53), got ${raw.tokens.mutedSurface}` })
+  }
+  if (!isRgbaMatch(raw.tokens.line, 30, 29, 27, 0.1)) {
+    violations.push({ code: 'TOKEN_LINE', message: `--line expected rgba(30, 29, 27, 0.1), got ${raw.tokens.line}` })
+  }
+  if (raw.tokens.accent !== 'rgb(232, 77, 56)') {
+    violations.push({ code: 'TOKEN_ACCENT', message: `--accent expected rgb(232, 77, 56) (#E84D38), got ${raw.tokens.accent}` })
+  }
+  if (raw.tokens.accentCrimson !== 'rgb(193, 58, 37)') {
+    violations.push({ code: 'TOKEN_ACCENT_CRIMSON', message: `--accent-crimson expected rgb(193, 58, 37) (#C13A25), got ${raw.tokens.accentCrimson}` })
   }
   if (raw.scrollWidth > raw.innerWidth || raw.dialogOverflow || raw.appShellOverflow || raw.viewportScaled) {
     violations.push({
@@ -766,20 +803,32 @@ export async function auditInputSchemeA(page: CdpPage): Promise<InputSchemeAResu
       HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement
     >
 
+    const isRgbaMatch = (value: string, r: number, g: number, b: number, alpha: number): boolean => {
+      const m = value.match(/^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*(?:,\s*([0-9.]+)\s*)?\)$/i)
+      if (!m) return false
+      const actualA = m[4] === undefined ? 1 : parseFloat(m[4])
+      return (
+        Number(m[1]) === r &&
+        Number(m[2]) === g &&
+        Number(m[3]) === b &&
+        Math.abs(actualA - alpha) <= 0.01
+      )
+    }
+
     const failures: Array<{ label: string; reason: string }> = []
     for (const el of controls) {
       const label = (el.getAttribute('aria-label') || el.getAttribute('placeholder') || el.tagName).slice(0, 30)
       el.blur()
       const beforeCs = getComputedStyle(el)
       const beforeRect = el.getBoundingClientRect()
-      if (beforeCs.backgroundColor !== 'rgb(245, 245, 245)') {
-        failures.push({ label, reason: `default bg ${beforeCs.backgroundColor} !== rgb(245, 245, 245)` })
+      if (beforeCs.backgroundColor !== 'rgb(239, 236, 229)') {
+        failures.push({ label, reason: `default bg ${beforeCs.backgroundColor} !== rgb(239, 236, 229)` })
       }
       const bw = parseFloat(beforeCs.borderTopWidth)
-      if (beforeCs.borderTopColor !== 'rgb(236, 236, 238)' || !Number.isFinite(bw) || bw < 1 || bw > 2) {
+      if (!isRgbaMatch(beforeCs.borderTopColor, 30, 29, 27, 0.14) || !Number.isFinite(bw) || bw < 1 || bw > 2) {
         failures.push({
           label,
-          reason: `default border ${beforeCs.borderTopWidth} ${beforeCs.borderTopColor} !== ~1.5px rgb(236, 236, 238)`,
+          reason: `default border ${beforeCs.borderTopWidth} ${beforeCs.borderTopColor} !== ~1.5px rgba(30, 29, 27, 0.14)`,
         })
       }
 
@@ -789,14 +838,16 @@ export async function auditInputSchemeA(page: CdpPage): Promise<InputSchemeAResu
       if (afterCs.backgroundColor !== 'rgb(255, 255, 255)') {
         failures.push({ label, reason: `focused bg ${afterCs.backgroundColor} !== rgb(255, 255, 255)` })
       }
-      if (afterCs.borderTopColor !== 'rgb(131, 131, 136)') {
-        failures.push({ label, reason: `focused border ${afterCs.borderTopColor} !== rgb(131, 131, 136)` })
+      if (afterCs.borderTopColor !== 'rgb(122, 117, 109)') {
+        failures.push({ label, reason: `focused border ${afterCs.borderTopColor} !== rgb(122, 117, 109)` })
       }
       if (
+        afterCs.outlineColor === 'rgb(232, 77, 56)' ||
         afterCs.outlineColor === 'rgb(239, 78, 54)' ||
+        afterCs.boxShadow.includes('232, 77, 56') ||
         afterCs.boxShadow.includes('239, 78, 54')
       ) {
-        failures.push({ label, reason: `focused ring uses forbidden #EF4E36` })
+        failures.push({ label, reason: `focused ring uses forbidden #E84D38 / #EF4E36` })
       }
       if (
         Math.abs(afterRect.width - beforeRect.width) >= 0.5 ||

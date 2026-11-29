@@ -298,7 +298,7 @@ describe('Calendar, Statistics, Cat Placeholder & Settings/Backup (UF1, UF6, UF7
     }
     await selectTargetDay()
 
-    // Verify completed animal+skin card and early ghost + full #EF4E36 border (not border-left stripe)
+    // Verify completed animal+skin card and early ghost + full --accent (#E84D38) border (not border-left stripe)
     const cardsCheck = await p.evaluate(() => {
       const okSvg = document.querySelector('[data-record-id="r-ok"] svg.pet-svg')
       const earlyCard = document.querySelector('[data-record-id="r-early"] .timeline-early-card') as HTMLElement | null
@@ -317,10 +317,10 @@ describe('Calendar, Statistics, Cat Placeholder & Settings/Backup (UF1, UF6, UF7
     expect(cardsCheck).toEqual({
       animalId: 'yellow-chick',
       skinId: 'chestnut',
-      borderTop: '1px rgb(239, 78, 54)',
-      borderLeft: '1px rgb(239, 78, 54)',
-      borderRight: '1px rgb(239, 78, 54)',
-      borderBottom: '1px rgb(239, 78, 54)',
+      borderTop: '1px rgb(232, 77, 56)',
+      borderLeft: '1px rgb(232, 77, 56)',
+      borderRight: '1px rgb(232, 77, 56)',
+      borderBottom: '1px rgb(232, 77, 56)',
     })
 
     // Edit 复盘小结 inline and verify persistence across reload

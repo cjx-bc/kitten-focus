@@ -23,19 +23,30 @@ function buildCompliantFixtureHtml(): string {
   <title>UX Audit Self-Check Fixture</title>
   <style>
     :root {
-      --white: #ffffff;
-      --surface: #f5f5f5;
-      --ink: #222222;
-      --muted: #737378;
-      --line: #eaeaea;
-      --accent: #ef4e36;
-      --focus: #838388;
-      --field-line: #ececee;
+      --bg-paper: #faf8f4;
+      --bg-paper-deep: #f3efe8;
+      --surface-card: #ffffff;
+      --surface-soft: #efece5;
+      --ink-primary: #1e1d1b;
+      --ink-secondary: #6e6a63;
+      --ink-secondary-surface: #5e5a53;
+      --ink-line: rgba(30, 29, 27, 0.1);
+      --accent-vermilion: #e84d38;
+      --accent-crimson: #c13a25;
+      --white: var(--bg-paper);
+      --surface: var(--surface-soft);
+      --ink: var(--ink-primary);
+      --muted: var(--ink-secondary);
+      --muted-surface: var(--ink-secondary-surface);
+      --line: var(--ink-line);
+      --accent: var(--accent-vermilion);
+      --focus: #7a756d;
+      --field-line: rgba(30, 29, 27, 0.14);
       --radius: 20px;
     }
     * { box-sizing: border-box; }
-    body { margin: 0; background: var(--white); color: var(--ink); font-family: sans-serif; font-size: 15px; }
-    .app-shell { width: 100%; background: var(--white); }
+    body { margin: 0; background: var(--bg-paper); color: var(--ink); font-family: sans-serif; font-size: 15px; }
+    .app-shell { width: 100%; background: var(--bg-paper); }
     .page { padding: 16px 24px; }
     .card { background: var(--surface); border-radius: 20px; padding: 20px; }
     .number { font-family: Nunito, sans-serif; font-variant-numeric: tabular-nums; font-size: 48px; }
@@ -48,7 +59,7 @@ function buildCompliantFixtureHtml(): string {
       font-size: 15px;
       transition: opacity 180ms ease;
     }
-    .primary { background: var(--ink); color: var(--white); }
+    .primary { background: var(--ink); color: var(--surface-card); }
     .secondary { background: var(--surface); color: var(--ink); }
     .muted { color: var(--muted); font-size: 12px; }
     input[type="text"] {
@@ -63,7 +74,7 @@ function buildCompliantFixtureHtml(): string {
       outline: none;
     }
     input[type="text"]:focus {
-      background: var(--white);
+      background: var(--surface-card);
       border-color: var(--focus);
     }
     .switch { display: flex; align-items: center; justify-content: space-between; min-height: 50px; }
@@ -135,7 +146,9 @@ describe('E2E Harness & UX Audit Detectors Self-Check', () => {
 
     const brand = await auditBrandSpec(page)
     expect(brand.violations).toEqual([])
-    expect(brand.tokens.muted).toBe('rgb(115, 115, 120)')
+    expect(brand.tokens.muted).toBe('rgb(110, 106, 99)')
+    expect(brand.tokens.bgPaper).toBe('rgb(250, 248, 244)')
+    expect(brand.tokens.surfaceCard).toBe('rgb(255, 255, 255)')
     expect(brand.scrollWidth).toBeLessThanOrEqual(brand.innerWidth)
 
     const schemeA = await auditInputSchemeA(page)
@@ -206,7 +219,7 @@ describe('E2E Harness & UX Audit Detectors Self-Check', () => {
   it('detects < 48px touch targets, < 12px fonts, wrong --muted, wrong card radius, and horizontal overflow', async () => {
     await page.goto(server.url, true)
     await page.evaluate(() => {
-      document.documentElement.style.setProperty('--muted', '#66666b')
+      document.documentElement.style.setProperty('--muted', '#737378')
       const card = document.querySelector('.card') as HTMLElement
       card.style.borderRadius = '16px'
 
@@ -232,16 +245,26 @@ describe('E2E Harness & UX Audit Detectors Self-Check', () => {
     expect(codes).toContain('HORIZONTAL_OVERFLOW')
   })
 
-  it('detects Input Scheme A focus violations and uncaught JS errors', async () => {
+  it('detects Input Scheme A focus violations (#E84D38 & #EF4E36) and uncaught JS errors', async () => {
     await page.goto(server.url, true)
     page.clearErrors()
     await page.evaluate(() => {
       const style = document.createElement('style')
-      style.textContent = 'input[type="text"]:focus { outline: 2px solid #ef4e36 !important; padding: 20px !important; }'
+      style.id = 'scheme-a-test'
+      style.textContent = 'input[type="text"]:focus { outline: 2px solid #e84d38 !important; padding: 20px !important; }'
       document.head.appendChild(style)
     })
-    const schemeA = await auditInputSchemeA(page)
-    expect(schemeA.violations.some((v) => v.code === 'INPUT_SCHEME_A')).toBe(true)
+    const schemeAVermilion = await auditInputSchemeA(page)
+    expect(schemeAVermilion.violations.some((v) => v.code === 'INPUT_SCHEME_A')).toBe(true)
+    expect(schemeAVermilion.failures.some((f) => f.reason.includes('#E84D38 / #EF4E36'))).toBe(true)
+
+    await page.evaluate(() => {
+      document.getElementById('scheme-a-test')!.textContent =
+        'input[type="text"]:focus { box-shadow: 0 0 0 3px #ef4e36 !important; }'
+    })
+    const schemeALegacyRed = await auditInputSchemeA(page)
+    expect(schemeALegacyRed.violations.some((v) => v.code === 'INPUT_SCHEME_A')).toBe(true)
+    expect(schemeALegacyRed.failures.some((f) => f.reason.includes('#E84D38 / #EF4E36'))).toBe(true)
 
     await page.evaluate(() => {
       setTimeout(() => {
