@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, type CSSProperties } from 'vue'
 import { useRouter } from 'vue-router'
 import { useApp } from '../stores/app'
 import type { AnimalId, FocusRecord } from '../domain/model'
@@ -17,12 +17,16 @@ import {
   getSkinMeta,
   type FarmInstance,
 } from '../domain/pet'
+import { layoutFarmHillside, type FarmHillsidePlacement } from '../domain/farmLayout'
 import { formatWeekRangeLabel, renderWeeklyFarmCard } from '../domain/farmCard'
+import { STATE_ART } from '../domain/petArt'
 import { exportPngFile } from '../platform/exportPng'
 import { waitForDialogClose } from '../components/sheetClose'
 import Icon from '../components/Icon.vue'
 import PetGraphic from '../components/PetGraphic.vue'
 import Sheet from '../components/Sheet.vue'
+import farmHillBg from '../assets/ink/backgrounds/farm-hill-bg.webp'
+import exportCameraIcon from '../assets/ink/icons/feature/export-camera.webp'
 
 type FarmSheetView = 'menu' | 'export' | 'record' | null
 
@@ -37,8 +41,10 @@ const sheetView = ref<FarmSheetView>(null)
 const previewDataUrl = ref('')
 const exportBusy = ref(false)
 let bounceTimer: ReturnType<typeof setTimeout> | undefined
+let unmounted = false
 
 onBeforeUnmount(() => {
+  unmounted = true
   clearTimeout(bounceTimer)
 })
 
@@ -46,6 +52,7 @@ const reducedMotionPref = computed(() => app.data.preferences.animation === 'off
 const isCurrentWeek = computed(() => currentWeekStart.value === thisWeekStart.value)
 
 const weekSlice = computed(() => app.petProjection.weekFarmSlice(currentWeekStart.value))
+const meadowPlacements = computed(() => layoutFarmHillside(weekSlice.value.instances))
 const weekRangeLabel = computed(() =>
   formatWeekRangeLabel(weekSlice.value.weekStartDate, weekSlice.value.weekEndDate),
 )
@@ -126,17 +133,27 @@ function tapAnimal(inst: FarmInstance) {
   else trigger()
 }
 
-function strollStyle(index: number) {
-  const offsetY = (index % 3) * 5 - 4
-  if (reducedMotionPref.value) {
-    return { '--stagger-y': `${offsetY}px` }
-  }
-  const durationSec = 3.2 + (index % 4) * 0.45
-  const delaySec = -((index * 0.65) % durationSec)
+function placementStyle(placement: FarmHillsidePlacement): CSSProperties {
+  const isSelected = selectedInstanceId.value === placement.instance.id
   return {
-    '--stagger-y': `${offsetY}px`,
-    '--stroll-duration': `${durationSec.toFixed(2)}s`,
-    '--stroll-delay': `${delaySec.toFixed(2)}s`,
+    left: `${placement.xPercent}%`,
+    top: `${placement.yPercent}%`,
+    zIndex: isSelected ? placement.zIndex + 100 : placement.zIndex,
+  }
+}
+
+function strollStyle(placement: FarmHillsidePlacement): CSSProperties | undefined {
+  if (reducedMotionPref.value) return undefined
+  return {
+    '--stroll-duration': `${placement.breatheDurationSec}s`,
+    '--stroll-delay': `${placement.breatheDelaySec}s`,
+  } as CSSProperties
+}
+
+function poseStyle(placement: FarmHillsidePlacement): CSSProperties {
+  const sx = placement.flipX ? -placement.scale : placement.scale
+  return {
+    transform: `scale(${sx}, ${placement.scale})`,
   }
 }
 
@@ -161,17 +178,23 @@ function handleSheetBack() {
   }
 }
 
-function buildCheckinDataUrl(): string {
+async function buildCheckinDataUrl(): Promise<string> {
   const canvas = document.createElement('canvas')
-  return renderWeeklyFarmCard(canvas, weekSlice.value)
+  return await renderWeeklyFarmCard(canvas, weekSlice.value)
 }
 
-function openExportPreview() {
+async function openExportPreview() {
+  if (exportBusy.value) return
+  exportBusy.value = true
   try {
-    previewDataUrl.value = buildCheckinDataUrl()
+    const dataUrl = await buildCheckinDataUrl()
+    if (unmounted) return
+    previewDataUrl.value = dataUrl
     sheetView.value = 'export'
   } catch (e) {
-    app.notify(e instanceof Error ? e.message : String(e))
+    if (!unmounted) app.notify(e instanceof Error ? e.message : String(e))
+  } finally {
+    if (!unmounted) exportBusy.value = false
   }
 }
 
@@ -179,20 +202,21 @@ async function saveCheckinPng() {
   if (exportBusy.value) return
   exportBusy.value = true
   try {
-    const dataUrl = previewDataUrl.value || buildCheckinDataUrl()
+    const dataUrl = previewDataUrl.value || (await buildCheckinDataUrl())
+    if (unmounted) return
     previewDataUrl.value = dataUrl
     const fileName = `小猫专注-一周农场-${weekSlice.value.weekStartDate}.png`
     sheetView.value = null
     await waitForDialogClose()
     await exportPngFile(dataUrl, fileName)
-    app.notify('本周农场打卡图已保存')
+    if (!unmounted) app.notify('本周农场打卡图已保存')
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e)
-    if (!msg.includes('取消')) {
+    if (!unmounted && !msg.includes('取消')) {
       app.notify(msg)
     }
   } finally {
-    exportBusy.value = false
+    if (!unmounted) exportBusy.value = false
   }
 }
 </script>
@@ -258,11 +282,14 @@ async function saveCheckinPng() {
     <!-- Empty state -->
     <section v-if="weekSlice.weekTotalCount === 0" class="farm-empty-card" data-ux-card>
       <div class="farm-empty-pet">
-        <PetGraphic
-          animal-id="black-cat"
-          stage="standby"
-          :size="96"
-          :reduced-motion="reducedMotionPref"
+        <img
+          :src="STATE_ART.emptyNotebook"
+          alt=""
+          aria-hidden="true"
+          width="128"
+          height="128"
+          draggable="false"
+          class="farm-empty-art"
         />
       </div>
       <h2 class="farm-empty-title">本周还没有养大的小动物</h2>
@@ -272,42 +299,45 @@ async function saveCheckinPng() {
       <button type="button" class="primary" @click="goFocus">去专注</button>
     </section>
 
-    <!-- Populated meadow -->
+    <!-- Populated 3:4 Warm Ink hillside stage -->
     <template v-else>
       <section class="farm-meadow" data-decision-group data-ux-card aria-label="一周农场草坡">
-        <svg
-          class="farm-meadow-horizon"
-          viewBox="0 0 360 44"
-          preserveAspectRatio="none"
+        <img
+          :src="farmHillBg"
+          alt=""
           aria-hidden="true"
-        >
-          <path d="M0 32 Q180 6 360 32" fill="none" stroke="#E5E5E7" stroke-width="1.5" />
-        </svg>
+          draggable="false"
+          class="farm-hill-bg"
+        />
 
-        <div class="farm-grid">
-          <button
-            v-for="(inst, idx) in weekSlice.instances"
-            :key="inst.id"
-            type="button"
-            class="farm-animal-btn"
-            :class="{ selected: selectedInstanceId === inst.id }"
-            :style="strollStyle(idx)"
-            :aria-label="`${animalMeta(inst.animalId).name}，${inst.title}`"
-            :aria-pressed="selectedInstanceId === inst.id"
-            @click="tapAnimal(inst)"
+        <button
+          v-for="placement in meadowPlacements"
+          :key="placement.instance.id"
+          type="button"
+          class="farm-animal-btn"
+          :class="{ selected: selectedInstanceId === placement.instance.id }"
+          :style="placementStyle(placement)"
+          :aria-label="`${animalMeta(placement.instance.animalId).name}，${placement.instance.title}`"
+          :aria-pressed="selectedInstanceId === placement.instance.id"
+          @click="tapAnimal(placement.instance)"
+        >
+          <span
+            class="farm-pet-wrap"
+            :class="{ strolling: !reducedMotionPref }"
+            :style="strollStyle(placement)"
           >
-            <span class="farm-pet-wrap" :class="{ strolling: !reducedMotionPref }">
+            <span class="farm-pet-pose" :style="poseStyle(placement)">
               <PetGraphic
-                :animal-id="inst.animalId"
-                :skin-id="inst.skinId"
+                :animal-id="placement.instance.animalId"
+                :skin-id="placement.instance.skinId"
                 :stage="3"
                 :size="44"
-                :bouncing="bouncingInstanceId === inst.id"
+                :bouncing="bouncingInstanceId === placement.instance.id"
                 :reduced-motion="reducedMotionPref"
               />
             </span>
-          </button>
-        </div>
+          </span>
+        </button>
 
         <p v-if="weekSlice.weekTotalCount > weekSlice.instances.length" class="farm-sample-note">
           本周共养大 <span class="number">{{ weekSlice.weekTotalCount }}</span> 只，草坡展示
@@ -315,7 +345,7 @@ async function saveCheckinPng() {
         </p>
       </section>
 
-      <!-- Bottom source record detail bar when an animal is selected -->
+      <!-- Bottom pure-white 20px floating record card when an animal is selected -->
       <section
         v-if="selectedInstance && selectedRecord"
         class="farm-record-bar"
@@ -364,7 +394,15 @@ async function saveCheckinPng() {
           </p>
         </div>
         <button type="button" class="secondary wide" :disabled="exportBusy" @click="openExportPreview">
-          导出预览
+          <img
+            :src="exportCameraIcon"
+            alt=""
+            aria-hidden="true"
+            width="20"
+            height="20"
+            class="farm-export-icon"
+          />
+          <span>导出预览</span>
         </button>
         <button type="button" class="primary wide" :disabled="exportBusy" @click="saveCheckinPng">
           保存本周农场打卡图
@@ -497,7 +535,7 @@ async function saveCheckinPng() {
   padding: 8px 14px;
   font-size: 13px;
   color: var(--ink);
-  background: var(--surface);
+  background: var(--surface-card);
   border: 1px solid var(--line);
 }
 
@@ -512,7 +550,7 @@ async function saveCheckinPng() {
   min-height: 36px;
   padding: 6px 10px;
   border-radius: 100px;
-  background: var(--surface);
+  background: var(--surface-card);
   border: 1px solid var(--line);
   color: var(--ink);
   display: inline-flex;
@@ -527,7 +565,7 @@ async function saveCheckinPng() {
 }
 
 .farm-empty-card {
-  background: var(--surface);
+  background: var(--surface-card);
   border: 1px solid var(--line);
   border-radius: var(--radius);
   padding: 36px 24px;
@@ -539,6 +577,15 @@ async function saveCheckinPng() {
 
 .farm-empty-pet {
   padding: 4px 0;
+}
+
+.farm-empty-art {
+  display: block;
+  width: 128px;
+  height: 128px;
+  object-fit: contain;
+  user-select: none;
+  -webkit-user-drag: none;
 }
 
 .farm-empty-title {
@@ -556,91 +603,98 @@ async function saveCheckinPng() {
 
 .farm-meadow {
   position: relative;
-  background: var(--surface);
+  width: 100%;
+  aspect-ratio: 3 / 4;
+  background: var(--bg-paper);
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  padding: 20px 10px 16px;
-  display: grid;
-  gap: 12px;
   overflow: hidden;
 }
 
-.farm-meadow-horizon {
+.farm-hill-bg {
   position: absolute;
-  top: 6px;
-  left: 0;
+  inset: 0;
   width: 100%;
-  height: 36px;
+  height: 100%;
+  object-fit: cover;
   pointer-events: none;
-}
-
-.farm-grid {
-  position: relative;
-  display: grid;
-  grid-template-columns: repeat(5, minmax(48px, 1fr));
-  gap: 6px 4px;
-  align-items: end;
-}
-
-@media (min-width: 400px) {
-  .farm-grid {
-    grid-template-columns: repeat(6, minmax(48px, 1fr));
-  }
+  user-select: none;
+  -webkit-user-drag: none;
 }
 
 .farm-animal-btn {
+  position: absolute;
   min-width: 48px;
-  min-height: 52px;
-  width: 100%;
-  padding: 4px 2px;
-  border-radius: 14px;
+  min-height: 48px;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border-radius: 50%;
   display: grid;
   place-items: center;
-  transform: translateY(var(--stagger-y, 0px));
+  transform: translate(-50%, -50%);
+  transition: background-color 150ms ease, box-shadow 150ms ease;
 }
 
 .farm-animal-btn.selected {
-  background: var(--white);
-  box-shadow: inset 0 0 0 1.5px var(--ink);
+  background: rgba(255, 255, 255, 0.85);
+  box-shadow:
+    0 0 0 1.5px var(--ink),
+    0 4px 12px rgba(30, 29, 27, 0.12);
 }
 
 .farm-pet-wrap {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  pointer-events: none;
 }
 
 .farm-pet-wrap.strolling {
-  animation: farm-stroll var(--stroll-duration, 3.6s) ease-in-out var(--stroll-delay, 0s) infinite;
+  animation: farm-breathe var(--stroll-duration, 3.6s) ease-in-out var(--stroll-delay, 0s) infinite;
 }
 
-@keyframes farm-stroll {
+.farm-pet-pose {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transform-origin: center bottom;
+}
+
+@keyframes farm-breathe {
   0%,
   100% {
-    transform: translate(0px, 0px);
-  }
-  25% {
-    transform: translate(3px, -2px);
+    transform: translateY(0px);
   }
   50% {
-    transform: translate(0px, 0px);
-  }
-  75% {
-    transform: translate(-3px, -2px);
+    transform: translateY(-3px);
   }
 }
 
 .farm-sample-note {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: 10px;
+  z-index: 60;
+  margin: 0 auto;
+  width: fit-content;
+  max-width: calc(100% - 28px);
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(250, 248, 244, 0.9);
+  border: 1px solid var(--line);
   text-align: center;
   font-size: 12px;
   color: var(--muted-surface);
-  padding: 2px 8px 0;
+  pointer-events: none;
 }
 
 .farm-record-bar {
-  background: var(--surface);
+  background: var(--surface-card);
   border: 1px solid var(--line);
   border-radius: var(--radius);
+  box-shadow: 0 8px 24px rgba(30, 29, 27, 0.08);
   padding: 14px 16px;
   display: flex;
   align-items: center;
@@ -710,6 +764,13 @@ async function saveCheckinPng() {
   color: var(--ink);
 }
 
+.farm-export-icon {
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
 .farm-preview-frame {
   background: var(--surface);
   border: 1px solid var(--line);
@@ -725,7 +786,7 @@ async function saveCheckinPng() {
   max-height: 52dvh;
   object-fit: contain;
   border-radius: 12px;
-  background: var(--white);
+  background: var(--bg-paper);
 }
 
 .farm-detail-hero {
@@ -785,13 +846,17 @@ async function saveCheckinPng() {
   overflow-wrap: anywhere;
 }
 
-.reduced-motion .farm-pet-wrap.strolling {
+.reduced-motion .farm-pet-wrap.strolling,
+.reduced-motion .farm-animal-btn {
   animation: none !important;
+  transition: none !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .farm-pet-wrap.strolling {
+  .farm-pet-wrap.strolling,
+  .farm-animal-btn {
     animation: none !important;
+    transition: none !important;
   }
 }
 </style>
