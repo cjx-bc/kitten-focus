@@ -6,11 +6,13 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.IntentFilter;
 import android.graphics.Color;
+import android.graphics.Typeface;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.Gravity;
 import android.widget.Button;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.ScrollView;
@@ -40,31 +42,72 @@ public class FocusBlockActivity extends ComponentActivity {
     };
     @Override public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        FocusBlockOverlay.applyWarmInkSystemBars(this);
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override public void handleOnBackPressed() { returnToFocus(); }
         });
         blockedPackage = getIntent().getStringExtra(TARGET_PACKAGE);
         if (blockedPackage == null) blockedPackage = "";
+        int bgColor = Color.parseColor(FocusBlockOverlay.COLOR_BG);
+        int surfaceColor = Color.parseColor(FocusBlockOverlay.COLOR_SURFACE);
+        int cardColor = Color.parseColor(FocusBlockOverlay.COLOR_CARD);
+        int inkColor = Color.parseColor(FocusBlockOverlay.COLOR_INK);
+        int mutedColor = Color.parseColor(FocusBlockOverlay.COLOR_MUTED);
+        int lineColor = Color.parseColor(FocusBlockOverlay.COLOR_LINE);
+
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setGravity(Gravity.CENTER);
-        content.setPadding(dp(28), dp(48), dp(28), dp(40));
-        content.setBackgroundColor(Color.WHITE);
-        TextView heading = text("现在，把时间留给专注", 22);
-        title = text("", 18); time = text("", 52); state = text("", 14);
+        content.setPadding(dp(24), dp(48), dp(24), dp(40));
+        content.setBackgroundColor(bgColor);
+
+        ImageView stopView = new ImageView(this);
+        stopView.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        stopView.setAdjustViewBounds(true);
+        stopView.setContentDescription("举朱红禁止牌黑猫");
+        if (FocusBlockOverlay.trySetStopIllustration(this, stopView)) {
+            LinearLayout.LayoutParams stopLp = new LinearLayout.LayoutParams(dp(140), dp(140));
+            stopLp.bottomMargin = dp(8);
+            content.addView(stopView, stopLp);
+        }
+
+        TextView heading = text("现在，把时间留给专注", 22, inkColor);
+        title = text("", 18, inkColor);
+        time = text("", 52, inkColor);
+        Typeface nunito = FocusBlockOverlay.resolveNunitoTypeface(this);
+        if (nunito != null) {
+            time.setTypeface(nunito);
+        }
+        time.setFontFeatureSettings("tnum");
+        state = text("", 14, mutedColor);
         content.addView(heading); content.addView(title); content.addView(time); content.addView(state);
-        TextView explanation = text("此应用不在本轮白名单中。\n电话、输入法和必要系统交互仍可使用。", 14);
+        TextView explanation = text("此应用不在本轮白名单中。\n电话、输入法和必要系统交互仍可使用。", 14, mutedColor);
         content.addView(explanation);
+
         Button back = new Button(this);
-        back.setText("返回当前会话"); back.setTextColor(Color.WHITE); back.setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.rgb(34, 34, 34)));
+        back.setText("返回当前会话");
+        back.setAllCaps(false);
+        back.setTextColor(cardColor);
+        back.setBackground(FocusBlockOverlay.pillBg(inkColor, dp(100), 0, 0));
+        back.setStateListAnimator(null);
         back.setOnClickListener(view -> returnToFocus());
         LinearLayout.LayoutParams button = new LinearLayout.LayoutParams(-1, dp(56)); button.topMargin = dp(28);
         content.addView(back, button);
-        temporary = new Button(this); temporary.setText("临时打开应用");
+
+        temporary = new Button(this);
+        temporary.setText("临时打开应用");
+        temporary.setAllCaps(false);
+        temporary.setTextColor(inkColor);
+        temporary.setBackground(FocusBlockOverlay.pillBg(surfaceColor, dp(100), dp(1), lineColor));
+        temporary.setStateListAnimator(null);
         temporary.setOnClickListener(view -> chooseDuration());
         LinearLayout.LayoutParams temporaryLayout = new LinearLayout.LayoutParams(-1, dp(52));
         temporaryLayout.topMargin = dp(12); content.addView(temporary, temporaryLayout);
-        ScrollView scroll = new ScrollView(this); scroll.setFillViewport(true); scroll.addView(content);
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setBackgroundColor(bgColor);
+        scroll.addView(content);
         setContentView(scroll);
     }
     @Override protected void onNewIntent(Intent intent) {
@@ -74,10 +117,10 @@ public class FocusBlockActivity extends ComponentActivity {
         render();
     }
     private int dp(int value) { return Math.round(value * getResources().getDisplayMetrics().density); }
-    private TextView text(String value, int size) {
+    private TextView text(String value, int size, int color) {
         TextView view = new TextView(this); view.setText(value); view.setTextSize(size);
-        view.setTextColor(Color.rgb(34, 34, 34)); view.setGravity(Gravity.CENTER);
-        view.setPadding(0, dp(12), 0, dp(12)); return view;
+        view.setTextColor(color); view.setGravity(Gravity.CENTER);
+        view.setPadding(0, dp(10), 0, dp(10)); return view;
     }
     @Override protected void onStart() {
         super.onStart();
@@ -101,7 +144,9 @@ public class FocusBlockActivity extends ComponentActivity {
             boolean tempAllowed = protection.optBoolean("temporaryAccessAllowed", true);
             int remaining = grant == null ? 3 : grant.optInt("remainingUses");
             temporary.setVisibility(strict || lock || !tempAllowed ? android.view.View.GONE : android.view.View.VISIBLE);
-            temporary.setEnabled(!granting && remaining > 0 && !blockedPackage.isEmpty());
+            boolean canTemp = !granting && remaining > 0 && !blockedPackage.isEmpty();
+            temporary.setEnabled(canTemp);
+            temporary.setAlpha(canTemp ? 1f : 0.45f);
             temporary.setText(getString(R.string.focus_block_temporary_access, appLabel(blockedPackage), remaining));
             title.setText(session.optString("title"));
             long elapsed = snapshot.optLong("elapsedMs");
