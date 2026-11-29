@@ -10,6 +10,7 @@ describe('12-animal Warm Ink asset resolver (petArt)', () => {
     expect(STATE_ART.restTeacup).toContain('states/rest-teacup.webp')
     expect(STATE_ART.failMelt).toContain('states/fail-melt.webp')
     expect(STATE_ART.emptyNotebook).toContain('states/empty-notebook.webp')
+    expect(STATE_ART.ghostFail).toContain('pets/common/ghost-fail.webp')
   })
 
   it('resolves unique stage-3/standby WebP art for all 12 species and shared ghost-fail for failed', () => {

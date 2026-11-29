@@ -12,11 +12,11 @@ export interface WeeklyGridPngOptions {
 const WEEKDAY_SHORT = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'] as const
 
 const STATE_COLOR: Record<FourColorState, string> = {
-  empty: '#F5F5F5',
-  focus: '#222222',
-  pause: '#EAEAEA',
-  early: '#EF4E36',
-  manual: '#D1D1D6',
+  empty: '#EFECE5',
+  focus: '#1E1D1B',
+  pause: '#CFC9BE',
+  early: '#E84D38',
+  manual: '#8C9A8E',
 }
 
 function createDiagonalHatchPattern(ctx: CanvasRenderingContext2D): CanvasPattern | string {
@@ -24,10 +24,10 @@ function createDiagonalHatchPattern(ctx: CanvasRenderingContext2D): CanvasPatter
   tile.width = 10
   tile.height = 10
   const tctx = tile.getContext('2d')
-  if (!tctx) return '#EAEAEA'
-  tctx.fillStyle = '#EAEAEA'
+  if (!tctx) return '#CFC9BE'
+  tctx.fillStyle = '#CFC9BE'
   tctx.fillRect(0, 0, 10, 10)
-  tctx.strokeStyle = '#737378'
+  tctx.strokeStyle = '#6E6A63'
   tctx.lineWidth = 2
   tctx.beginPath()
   tctx.moveTo(-2, 10)
@@ -35,7 +35,7 @@ function createDiagonalHatchPattern(ctx: CanvasRenderingContext2D): CanvasPatter
   tctx.moveTo(0, 12)
   tctx.lineTo(12, 0)
   tctx.stroke()
-  return ctx.createPattern(tile, 'repeat') ?? '#EAEAEA'
+  return ctx.createPattern(tile, 'repeat') ?? '#CFC9BE'
 }
 
 /**
@@ -52,18 +52,18 @@ export function renderWeeklyGridPngDataUrl(options: WeeklyGridPngOptions): strin
   const ctx = canvas.getContext('2d')
   if (!ctx) throw new Error('无法创建导出画布')
 
-  ctx.fillStyle = '#FFFFFF'
+  ctx.fillStyle = '#FAF8F4'
   ctx.fillRect(0, 0, width, height)
 
   const padX = 56
   // Header
-  ctx.fillStyle = '#222222'
+  ctx.fillStyle = '#1E1D1B'
   ctx.font = '700 34px -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif'
   ctx.fillText('小猫专注 · 一周专注分布图', padX, 74)
 
   const startLabel = weekDates[0] ? readableDate(weekDates[0]) : ''
   const endLabel = weekDates[6] ? readableDate(weekDates[6]) : ''
-  ctx.fillStyle = '#737378'
+  ctx.fillStyle = '#6E6A63'
   ctx.font = '500 22px -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif'
   ctx.fillText(
     `${startLabel} — ${endLabel} · 累计 ${duration(totalMs)} · ${sessionCount} 次专注`,
@@ -84,7 +84,7 @@ export function renderWeeklyGridPngDataUrl(options: WeeklyGridPngOptions): strin
   ctx.textAlign = 'center'
   for (let d = 0; d < 7; d++) {
     const cx = gridLeft + d * (cellW + colGap) + cellW / 2
-    ctx.fillStyle = '#222222'
+    ctx.fillStyle = '#1E1D1B'
     ctx.font = '600 20px -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif'
     ctx.fillText(WEEKDAY_SHORT[d]!, cx, 162)
   }
@@ -95,7 +95,7 @@ export function renderWeeklyGridPngDataUrl(options: WeeklyGridPngOptions): strin
   for (let h = 0; h < 24; h++) {
     const y = gridTop + h * (cellH + rowGap)
     ctx.textAlign = 'right'
-    ctx.fillStyle = '#737378'
+    ctx.fillStyle = '#6E6A63'
     ctx.font = '700 18px Nunito, -apple-system, sans-serif'
     ctx.fillText(`${String(h).padStart(2, '0')}:00`, gridLeft - 14, y + 20)
 
@@ -106,7 +106,7 @@ export function renderWeeklyGridPngDataUrl(options: WeeklyGridPngOptions): strin
       ctx.fillStyle = state === 'pause' ? hatchPattern : STATE_COLOR[state]
       ctx.fill()
       if (state === 'empty') {
-        ctx.strokeStyle = '#EAEAEA'
+        ctx.strokeStyle = 'rgba(30, 29, 27, 0.1)'
         ctx.lineWidth = 1
         ctx.stroke()
       }
@@ -127,7 +127,7 @@ export function renderWeeklyGridPngDataUrl(options: WeeklyGridPngOptions): strin
     roundedRectPath(ctx, lx, legendY, 24, 24, 6)
     ctx.fillStyle = item.state === 'pause' ? hatchPattern : STATE_COLOR[item.state]
     ctx.fill()
-    ctx.fillStyle = '#222222'
+    ctx.fillStyle = '#1E1D1B'
     ctx.font = '500 20px -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif'
     ctx.fillText(item.label, lx + 34, legendY + 19)
     lx += 168

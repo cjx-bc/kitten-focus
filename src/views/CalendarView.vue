@@ -37,6 +37,8 @@ import Sheet from '../components/Sheet.vue'
 import StartErrorSheetContent from '../components/StartErrorSheetContent.vue'
 import { waitForDialogClose } from '../components/sheetClose'
 import StudyModeSheet from '../components/StudyModeSheet.vue'
+import { STATE_ART } from '../domain/petArt'
+import manualPencilIcon from '../assets/ink/icons/feature/manual-pencil.webp'
 
 type CalendarSheet =
   | 'menu'
@@ -127,7 +129,7 @@ const courseForm = reactive<Course>({
   parity: 'all',
   room: '',
   teacher: '',
-  color: '#737378',
+  color: '#6e6a63',
   reminderMinutes: null,
 })
 const adjust = reactive({ start: '', end: '' })
@@ -511,7 +513,7 @@ function openCourse(course?: Course, fromDetail = false) {
           parity: 'all',
           room: '',
           teacher: '',
-          color: '#737378',
+          color: '#6e6a63',
           reminderMinutes: null,
         },
   )
@@ -987,35 +989,26 @@ function coursePosition(o: Occurrence) {
           >
             <div class="timeline-card-row">
               <div class="timeline-card-visual">
-                <svg
+                <img
                   v-if="recordCardKind(record) === 'early'"
+                  :src="STATE_ART.ghostFail"
                   width="44"
                   height="44"
-                  viewBox="0 0 48 48"
-                  class="ghost-svg"
+                  class="ghost-art"
                   data-ghost-icon="true"
-                  role="img"
-                  aria-label="提前结束小幽灵"
-                >
-                  <path
-                    d="M12 38 V22 C12 14.5 17.4 9 24 9 C30.6 9 36 14.5 36 22 V38 L31.5 34.5 L27.5 38.5 L24 35 L20.5 38.5 L16.5 34.5 Z"
-                    fill="#FFF1EF"
-                    stroke="#EF4E36"
-                    stroke-width="2.2"
-                    stroke-linejoin="round"
-                  />
-                  <circle cx="19.5" cy="22" r="2.2" fill="#222222" />
-                  <circle cx="28.5" cy="22" r="2.2" fill="#222222" />
-                  <path
-                    d="M21 28 Q24 25.5 27 28"
-                    fill="none"
-                    stroke="#EF4E36"
-                    stroke-width="2"
-                    stroke-linecap="round"
-                  />
-                </svg>
+                  alt="提前结束小幽灵"
+                  draggable="false"
+                />
                 <div v-else-if="recordCardKind(record) === 'manual'" class="manual-badge-icon" aria-hidden="true">
-                  <Icon name="clock" :size="20" />
+                  <img
+                    :src="manualPencilIcon"
+                    alt=""
+                    aria-hidden="true"
+                    width="26"
+                    height="26"
+                    class="manual-pencil-img"
+                    draggable="false"
+                  />
                 </div>
                 <PetGraphic
                   v-else
@@ -1092,7 +1085,15 @@ function coursePosition(o: Occurrence) {
         </div>
       </div>
       <div v-else class="empty calendar-empty">
-        <div class="empty-mark"><Icon name="clock" :size="31" /></div>
+        <img
+          :src="STATE_ART.emptyNotebook"
+          alt=""
+          aria-hidden="true"
+          width="96"
+          height="96"
+          class="empty-notebook-art"
+          draggable="false"
+        />
         <h2>这一天还没有专注记录</h2>
         <p>去专注一次，或点右上角 + 手动补录遗漏时段。</p>
         <button type="button" class="primary" @click="router.push('/focus')">去专注</button>
@@ -1203,7 +1204,15 @@ function coursePosition(o: Occurrence) {
           </div>
         </div>
         <div v-if="!dayItems.length" class="empty calendar-empty">
-          <div class="empty-mark"><Icon name="calendar" :size="31" /></div>
+          <img
+            :src="STATE_ART.emptyNotebook"
+            alt=""
+            aria-hidden="true"
+            width="96"
+            height="96"
+            class="empty-notebook-art"
+            draggable="false"
+          />
           <h2>今天，留一点时间给自己</h2>
           <p>安排一段学习，也安排一段休息。</p>
           <button type="button" class="primary" @click="newEvent">
@@ -1237,7 +1246,15 @@ function coursePosition(o: Occurrence) {
           </div>
         </div>
         <div v-if="!actualRecords.length" class="empty calendar-empty">
-          <div class="empty-mark"><Icon name="clock" :size="31" /></div>
+          <img
+            :src="STATE_ART.emptyNotebook"
+            alt=""
+            aria-hidden="true"
+            width="96"
+            height="96"
+            class="empty-notebook-art"
+            draggable="false"
+          />
           <h2>今天还没有专注记录</h2>
           <p>计划是起点，行动会留下时间。</p>
           <button type="button" class="secondary" @click="router.push('/focus')">去专注</button>
@@ -1296,7 +1313,15 @@ function coursePosition(o: Occurrence) {
         </div>
       </template>
       <div v-else class="empty calendar-empty">
-        <div class="empty-mark"><Icon name="book" :size="31" /></div>
+        <img
+          :src="STATE_ART.emptyNotebook"
+          alt=""
+          aria-hidden="true"
+          width="96"
+          height="96"
+          class="empty-notebook-art"
+          draggable="false"
+        />
         <h2>开始一个新的学期</h2>
         <p>设置学期和上课时间，课程就会按周排好。</p>
         <button type="button" class="primary" @click="openSemester()">设置学期</button>
@@ -1905,6 +1930,11 @@ function coursePosition(o: Occurrence) {
   </div>
 </template>
 <style scoped>
+.calendar-page {
+  background: var(--bg-paper-deep);
+  min-height: calc(100dvh - var(--nav-height) - env(safe-area-inset-bottom));
+  padding-bottom: 24px;
+}
 .calendar-page :deep(.icon-button),
 .calendar-page .icon-button,
 .calendar-page .text-button {
@@ -1913,14 +1943,20 @@ function coursePosition(o: Occurrence) {
 }
 .calendar-page .icon-button.primary {
   background: var(--accent);
-  color: white;
+  color: var(--surface-card);
+}
+.calendar-page .page-header .actions .icon-button.soft,
+.calendar-page .timeline-toolbar-actions .icon-button.soft {
+  background: var(--surface-card);
+  border: 1px solid var(--line);
 }
 .today-jump {
   min-width: 48px;
   min-height: 48px;
   padding: 0 14px;
   border-radius: 100px;
-  background: var(--surface);
+  background: var(--surface-card);
+  border: 1px solid var(--line);
   font-size: 13px;
   font-weight: 600;
   color: var(--muted-surface);
@@ -2040,23 +2076,23 @@ function coursePosition(o: Occurrence) {
 }
 .week-strip button.selected {
   background: var(--ink);
-  color: white;
+  color: var(--surface-card);
 }
 .week-strip button.selected span {
-  color: white;
+  color: var(--surface-card);
 }
 .week-strip button.selected i.present {
-  background: white;
+  background: var(--surface-card);
 }
 .week-strip button.selected.today i.present {
   background: var(--accent);
 }
 .week-strip button.today:not(.selected) {
-  background: var(--surface);
+  background: var(--surface-card);
 }
 .week-strip button.today:not(.selected) span,
 .week-strip button.today:not(.selected) strong {
-  color: #c13a25;
+  color: var(--accent-crimson);
 }
 @media (max-width: 350px) {
   .week-strip,
@@ -2095,7 +2131,7 @@ function coursePosition(o: Occurrence) {
 }
 .month-grid .active {
   background: var(--ink);
-  color: white;
+  color: var(--surface-card);
 }
 .month-grid .outside {
   color: var(--muted);
@@ -2125,7 +2161,7 @@ function coursePosition(o: Occurrence) {
 .mini-switch {
   display: flex;
   gap: 3px;
-  background: var(--surface);
+  background: #e6e1d8;
   border-radius: 100px;
   padding: 3px;
 }
@@ -2138,7 +2174,7 @@ function coursePosition(o: Occurrence) {
   color: var(--muted-surface);
 }
 .mini-switch .active {
-  background: white;
+  background: var(--surface-card);
   color: var(--ink);
 }
 .timeline {
@@ -2147,7 +2183,7 @@ function coursePosition(o: Occurrence) {
 .timeline-entry {
   position: relative;
   padding: 0 0 16px 24px;
-  border-left: 1px dashed #d7d7db;
+  border-left: 1px dashed rgba(30, 29, 27, 0.16);
 }
 .timeline-entry:last-child {
   border-color: transparent;
@@ -2159,7 +2195,7 @@ function coursePosition(o: Occurrence) {
   width: 11px;
   height: 11px;
   border: 2px solid var(--muted);
-  background: white;
+  background: var(--surface-card);
   border-radius: 50%;
 }
 .timeline-time {
@@ -2178,7 +2214,8 @@ function coursePosition(o: Occurrence) {
 .timeline-card {
   padding: 14px;
   min-height: 48px;
-  background: var(--surface);
+  background: var(--surface-card);
+  border: 1px solid var(--line);
   border-radius: var(--radius);
   width: 100%;
   text-align: left;
@@ -2209,7 +2246,8 @@ function coursePosition(o: Occurrence) {
   padding: 12px 15px;
   min-height: 48px;
   border-radius: var(--radius);
-  background: var(--surface);
+  background: var(--surface-card);
+  border: 1px solid var(--line);
   font-size: 13px;
   text-align: left;
 }
@@ -2223,9 +2261,15 @@ function coursePosition(o: Occurrence) {
   padding-bottom: 12px;
   gap: 12px;
 }
-.calendar-empty .empty-mark {
-  width: 56px;
-  height: 56px;
+.empty-notebook-art {
+  width: 96px;
+  height: 96px;
+  object-fit: contain;
+  display: block;
+}
+.calendar-empty .secondary {
+  background: var(--surface-card);
+  border: 1px solid var(--line);
 }
 .calendar-empty h2 {
   font-size: 18px;
@@ -2259,7 +2303,7 @@ function coursePosition(o: Occurrence) {
   font-size: 14px;
 }
 .course-day.today {
-  color: #c13a25;
+  color: var(--accent-crimson);
 }
 .period-label {
   display: flex;
@@ -2279,7 +2323,8 @@ function coursePosition(o: Occurrence) {
   line-height: 1.2;
 }
 .course-cell {
-  background: var(--surface);
+  background: var(--surface-card);
+  border: 1px solid var(--line);
   border-radius: 12px;
 }
 .course-block {
@@ -2457,7 +2502,7 @@ function coursePosition(o: Occurrence) {
 }
 .weekday-checks input:checked + span {
   background: var(--ink);
-  color: white;
+  color: var(--surface-card);
 }
 .weekday-checks input:focus-visible + span {
   outline: 2px solid var(--focus);
@@ -2500,6 +2545,7 @@ function coursePosition(o: Occurrence) {
   flex-shrink: 0;
   padding: 3px;
   gap: 2px;
+  background: #e6e1d8;
 }
 .calendar-tabs button {
   min-height: 48px;
@@ -2546,7 +2592,8 @@ function coursePosition(o: Occurrence) {
   min-width: 48px;
   padding: 0 14px;
   border-radius: 100px;
-  background: var(--surface);
+  background: var(--surface-card);
+  border: 1px solid var(--line);
   color: var(--ink);
   font-size: 13px;
   font-weight: 600;
@@ -2565,16 +2612,17 @@ function coursePosition(o: Occurrence) {
   border-color: var(--muted);
 }
 .timeline-focus-card {
-  background: var(--surface);
+  background: var(--surface-card);
+  border: 1px solid var(--line);
   border-radius: var(--radius);
 }
 .timeline-early-card {
-  background: var(--white);
-  border: 1px solid var(--accent);
+  background: var(--accent-vermilion-soft);
+  border: 1px dashed var(--accent-vermilion-line);
   border-radius: var(--radius);
 }
 .timeline-manual-card {
-  background: var(--surface);
+  background: var(--surface-card);
   border: 1px solid var(--line);
   border-radius: var(--radius);
 }
@@ -2590,14 +2638,28 @@ function coursePosition(o: Occurrence) {
   display: grid;
   place-items: center;
 }
+.ghost-art {
+  width: 44px;
+  height: 44px;
+  object-fit: contain;
+  display: block;
+  user-select: none;
+}
 .manual-badge-icon {
   width: 40px;
   height: 40px;
   border-radius: 14px;
-  background: var(--white);
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
   color: var(--muted-surface);
   display: grid;
   place-items: center;
+}
+.manual-pencil-img {
+  width: 26px;
+  height: 26px;
+  object-fit: contain;
+  display: block;
 }
 .timeline-card-body {
   flex: 1;
@@ -2614,7 +2676,7 @@ function coursePosition(o: Occurrence) {
   font-weight: 600;
   padding: 2px 8px;
   border-radius: 100px;
-  background: var(--white);
+  background: var(--surface-soft);
   color: var(--muted-surface);
   border: 1px solid var(--line);
 }
@@ -2624,7 +2686,7 @@ function coursePosition(o: Occurrence) {
   color: var(--muted-surface);
 }
 .timeline-card p.early-meta {
-  color: #c13a25;
+  color: var(--accent-crimson);
 }
 .timeline-card p.timeline-note {
   margin-top: 8px;
@@ -2641,7 +2703,7 @@ function coursePosition(o: Occurrence) {
   color: var(--muted-surface);
 }
 .timeline-early-card .timeline-edit-btn {
-  color: var(--muted);
+  color: var(--muted-surface);
 }
 .timeline-note-editor {
   margin-top: 12px;
@@ -2677,7 +2739,8 @@ function coursePosition(o: Occurrence) {
   color: var(--muted);
 }
 .weekly-grid-card {
-  background: var(--surface);
+  background: var(--bg-paper);
+  border: 1px solid var(--line);
   border-radius: var(--radius);
   padding: 14px;
   display: grid;
@@ -2707,7 +2770,7 @@ function coursePosition(o: Occurrence) {
 .weekly-grid-cell {
   height: 14px;
   border-radius: 4px;
-  background: var(--white);
+  background: var(--surface-soft);
   border: 1px solid var(--line);
 }
 .weekly-grid-cell.cell-focus,
@@ -2717,8 +2780,8 @@ function coursePosition(o: Occurrence) {
 }
 .weekly-grid-cell.cell-pause,
 .swatch-pause {
-  background: repeating-linear-gradient(135deg, #737378 0 2px, #eaeaea 2px 5px);
-  border-color: #d7d7db;
+  background: repeating-linear-gradient(135deg, #6e6a63 0 2px, #cfc9be 2px 5px);
+  border-color: #bfb8ac;
 }
 .weekly-grid-cell.cell-early,
 .swatch-early {
@@ -2727,8 +2790,8 @@ function coursePosition(o: Occurrence) {
 }
 .weekly-grid-cell.cell-manual,
 .swatch-manual {
-  background: #d1d1d6;
-  border-color: #c5c5cc;
+  background: #8c9a8e;
+  border-color: #7c8a7e;
 }
 .weekly-grid-legend {
   display: flex;
