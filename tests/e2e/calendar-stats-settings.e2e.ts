@@ -300,14 +300,14 @@ describe('Calendar, Statistics, Cat Placeholder & Settings/Backup (UF1, UF6, UF7
 
     // Verify completed animal+skin card and early ghost + full --accent (#E84D38) border (not border-left stripe)
     const cardsCheck = await p.evaluate(() => {
-      const okSvg = document.querySelector('[data-record-id="r-ok"] svg.pet-svg')
+      const okPet = document.querySelector('[data-record-id="r-ok"] [data-animal-id]')
       const earlyCard = document.querySelector('[data-record-id="r-early"] .timeline-early-card') as HTMLElement | null
       const ghost = document.querySelector('[data-record-id="r-early"] [data-ghost-icon="true"]')
-      if (!okSvg || !earlyCard || !ghost) return null
+      if (!okPet || !earlyCard || !ghost) return null
       const cs = getComputedStyle(earlyCard)
       return {
-        animalId: okSvg.getAttribute('data-animal-id'),
-        skinId: okSvg.getAttribute('data-skin-id'),
+        animalId: okPet.getAttribute('data-animal-id'),
+        skinId: okPet.getAttribute('data-skin-id'),
         borderTop: `${cs.borderTopWidth} ${cs.borderTopColor}`,
         borderLeft: `${cs.borderLeftWidth} ${cs.borderLeftColor}`,
         borderRight: `${cs.borderRightWidth} ${cs.borderRightColor}`,

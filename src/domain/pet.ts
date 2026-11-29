@@ -76,7 +76,7 @@ export const ANIMAL_CATALOG: readonly AnimalMeta[] = [
     unlockType: 'affection',
     unlockThreshold: 110,
     failTitle: '完蛋！你的像素肥啾挂了',
-    stages: ['像素蛋', '像素雏鸟', '8-bit 复古紫肥啾'],
+    stages: ['像素蛋', '像素雏鸟', '方块墨绘肥啾'],
     defaultPalette: { body: '#a08bb0', belly: '#f5f5f5', accent: '#ef4e36' },
   },
   {
@@ -94,7 +94,7 @@ export const ANIMAL_CATALOG: readonly AnimalMeta[] = [
     unlockType: 'affection',
     unlockThreshold: 245,
     failTitle: '完蛋！你的小鹦鹉挂了',
-    stages: ['绿羽团', '呆毛雏鸟', '红脸蛋小太阳鹦鹉'],
+    stages: ['白羽红冠团', '呆毛雏鸟', '红脸蛋小太阳鹦鹉'],
     defaultPalette: { body: '#7b9a80', belly: '#e7a54a', accent: '#ef4e36' },
   },
   {
@@ -112,7 +112,7 @@ export const ANIMAL_CATALOG: readonly AnimalMeta[] = [
     unlockType: 'affection',
     unlockThreshold: 460,
     failTitle: '完蛋！你的气球小狗漏气挂了',
-    stages: ['充气粉球', '双节气球', '粉黄扭扭气球狗'],
+    stages: ['充气粉球', '双节气球', '墨线扭扭气球狗'],
     defaultPalette: { body: '#ef4e36', belly: '#e7a54a', accent: '#ffffff' },
   },
   {

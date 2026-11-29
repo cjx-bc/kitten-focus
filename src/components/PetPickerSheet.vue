@@ -10,6 +10,8 @@ import {
   getSkinMeta,
   getSkinUnlockStatus,
 } from '../domain/pet'
+import affectionHeartIcon from '../assets/ink/icons/feature/affection-heart.webp'
+import { resolvePetArt } from '../domain/petArt'
 import Icon from './Icon.vue'
 import PetGraphic from './PetGraphic.vue'
 import Sheet from './Sheet.vue'
@@ -52,6 +54,10 @@ function selectedSkinFor(animalId: AnimalId): string {
   const skin = app.data.pet?.selectedSkins?.[animalId]
   const unlocked = app.petProjection.unlockedSkins[animalId] ?? ['default']
   return skin && unlocked.includes(skin) ? skin : 'default'
+}
+
+function skinThumbSrc(animalId: AnimalId, skinId: string): string {
+  return resolvePetArt(animalId, 'standby', skinId).src
 }
 
 const rosterSkinCurrentMeta = computed(() =>
@@ -141,6 +147,15 @@ async function chooseSkin(skinId: string) {
     <div v-if="view === 'roster'" class="stack">
       <div class="notice picker-summary">
         <div class="picker-summary-main">
+          <img
+            :src="affectionHeartIcon"
+            class="affection-heart-icon"
+            width="18"
+            height="18"
+            alt=""
+            aria-hidden="true"
+            draggable="false"
+          />
           <span>当前好感 <strong class="number">{{ app.petProjection.affection }}</strong></span>
           <span class="picker-summary-sep" aria-hidden="true">·</span>
           <span>历史最高 <strong class="number">{{ app.petProjection.peakAffection }}</strong></span>
@@ -185,6 +200,7 @@ async function chooseSkin(skinId: string) {
           :class="{
             active: !isRandomMode && activeAnimalId === animal.id,
             locked: !getAnimalUnlockStatus(animal, app.petProjection).unlocked,
+            busy,
           }"
           :disabled="!getAnimalUnlockStatus(animal, app.petProjection).unlocked || busy"
           :aria-pressed="!isRandomMode && activeAnimalId === animal.id"
@@ -246,7 +262,15 @@ async function chooseSkin(skinId: string) {
         @click="openSkinsView(rosterSkinTargetId)"
       >
         <span class="skin-entry-left">
-          <span class="skin-swatch-mini" :style="{ background: rosterSkinCurrentMeta.body }" />
+          <img
+            :src="skinThumbSrc(rosterSkinTargetId, selectedSkinFor(rosterSkinTargetId))"
+            class="skin-entry-thumb"
+            width="36"
+            height="36"
+            alt=""
+            aria-hidden="true"
+            draggable="false"
+          />
           <span>
             切换{{ rosterSkinTargetMeta.name }}毛色
             <small>当前：{{ rosterSkinCurrentMeta.name }}</small>
@@ -304,13 +328,22 @@ async function chooseSkin(skinId: string) {
           :class="{
             active: activeSkinId === skin.id,
             locked: !getSkinUnlockStatus(skin, app.petProjection).unlocked,
+            busy,
           }"
           :disabled="!getSkinUnlockStatus(skin, app.petProjection).unlocked || busy"
           :aria-pressed="activeSkinId === skin.id"
           @click="chooseSkin(skin.id)"
         >
           <span class="skin-option-left">
-            <span class="skin-swatch" :style="{ background: skin.body }" />
+            <img
+              :src="skinThumbSrc(skinAnimalId, skin.id)"
+              class="skin-option-thumb"
+              width="42"
+              height="42"
+              alt=""
+              aria-hidden="true"
+              draggable="false"
+            />
             <span class="skin-option-text">
               <strong>{{ skin.name }}</strong>
               <small v-if="!getSkinUnlockStatus(skin, app.petProjection).unlocked">
@@ -333,27 +366,37 @@ async function chooseSkin(skinId: string) {
 .picker-summary {
   display: grid;
   gap: 4px;
+  background: var(--surface-soft);
 }
 .picker-summary-main {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
   gap: 6px;
   font-size: 14px;
-  color: var(--ink);
+  color: var(--ink-primary);
+}
+.affection-heart-icon {
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+  flex-shrink: 0;
+  user-select: none;
+  -webkit-user-drag: none;
 }
 .picker-summary-main .number {
   font-size: 16px;
 }
 .picker-summary-sep {
-  color: var(--muted-surface);
+  color: var(--ink-secondary-surface);
 }
 .picker-summary-tip {
   font-size: 12px;
-  color: var(--muted-surface);
+  color: var(--ink-secondary-surface);
 }
 .random-card {
   padding: 6px 16px;
+  background: var(--surface-soft);
 }
 .random-label {
   display: grid;
@@ -361,11 +404,11 @@ async function chooseSkin(skinId: string) {
 }
 .random-label strong {
   font-size: 15px;
-  color: var(--ink);
+  color: var(--ink-primary);
 }
 .random-label small {
   font-size: 12px;
-  color: var(--muted-surface);
+  color: var(--ink-secondary-surface);
 }
 .pet-roster-grid {
   display: grid;
@@ -377,7 +420,7 @@ async function chooseSkin(skinId: string) {
   min-height: 118px;
   padding: 12px 10px;
   border-radius: var(--radius);
-  background: var(--surface);
+  background: var(--surface-soft);
   border: 1.5px solid transparent;
   display: flex;
   flex-direction: column;
@@ -385,19 +428,27 @@ async function chooseSkin(skinId: string) {
   justify-content: center;
   gap: 5px;
   text-align: center;
+  transition: background-color 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
 }
 .pet-roster-card.active {
-  border-color: var(--ink);
-  background: var(--white);
+  border-color: var(--ink-primary);
+  background: var(--surface-card);
+  box-shadow: 0 4px 12px rgba(30, 29, 27, 0.08);
+}
+.pet-roster-card.locked:not(.busy) {
+  opacity: 1;
 }
 .pet-roster-card.locked .pet-roster-art {
   filter: grayscale(1);
-  opacity: 0.65;
+  opacity: 0.4;
+}
+.pet-roster-card.locked .pet-roster-name {
+  color: var(--ink-secondary-surface);
 }
 .pet-roster-name {
   font-size: 14px;
   font-weight: 650;
-  color: var(--ink);
+  color: var(--ink-primary);
 }
 .coat-dots {
   display: inline-flex;
@@ -408,24 +459,24 @@ async function chooseSkin(skinId: string) {
   width: 9px;
   height: 9px;
   border-radius: 50%;
-  border: 1px solid var(--ink);
+  border: 1px solid var(--ink-primary);
 }
 .coat-dot.current {
-  box-shadow: 0 0 0 1.5px var(--ink);
+  box-shadow: 0 0 0 1.5px var(--ink-primary);
 }
 .coat-dot.locked {
   opacity: 0.35;
 }
 .pet-roster-status {
   font-size: 12px;
-  color: var(--muted-surface);
+  color: var(--ink-secondary-surface);
   line-height: 1.3;
 }
 .pet-roster-status.active {
   padding: 2px 8px;
   border-radius: 100px;
-  background: var(--ink);
-  color: var(--white);
+  background: var(--ink-primary);
+  color: var(--surface-card);
   font-weight: 600;
 }
 .skin-entry-row {
@@ -433,14 +484,14 @@ async function chooseSkin(skinId: string) {
   min-height: 54px;
   padding: 10px 16px;
   border-radius: var(--radius);
-  background: var(--surface);
-  border: 1px solid var(--line);
+  background: var(--surface-card);
+  border: 1px solid var(--ink-line);
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   text-align: left;
-  color: var(--ink);
+  color: var(--ink-primary);
   font-size: 14px;
   font-weight: 600;
 }
@@ -454,19 +505,24 @@ async function chooseSkin(skinId: string) {
   display: block;
   font-size: 12px;
   font-weight: 400;
-  color: var(--muted-surface);
+  color: var(--ink-secondary-surface);
 }
-.skin-swatch-mini {
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  border: 2px solid var(--ink);
+.skin-entry-thumb {
+  width: 36px;
+  height: 36px;
+  object-fit: contain;
   flex-shrink: 0;
+  border-radius: 10px;
+  background: var(--surface-soft);
+  padding: 2px;
+  user-select: none;
+  -webkit-user-drag: none;
 }
 .skin-preview-card {
   display: flex;
   align-items: center;
   gap: 14px;
+  background: var(--surface-soft);
 }
 .skin-preview-info {
   flex: 1;
@@ -475,10 +531,11 @@ async function chooseSkin(skinId: string) {
 }
 .skin-preview-info h3 {
   font-size: 16px;
+  color: var(--ink-primary);
 }
 .skin-preview-count {
   font-size: 13px;
-  color: var(--muted-surface);
+  color: var(--ink-secondary-surface);
 }
 .skin-options {
   display: grid;
@@ -489,20 +546,29 @@ async function chooseSkin(skinId: string) {
   min-height: 56px;
   padding: 12px 16px;
   border-radius: var(--radius);
-  background: var(--surface);
+  background: var(--surface-soft);
   border: 1.5px solid transparent;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   text-align: left;
+  transition: background-color 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
 }
 .skin-option-card.active {
-  border-color: var(--ink);
-  background: var(--white);
+  border-color: var(--ink-primary);
+  background: var(--surface-card);
+  box-shadow: 0 4px 12px rgba(30, 29, 27, 0.08);
 }
-.skin-option-card.locked .skin-swatch {
-  opacity: 0.65;
+.skin-option-card.locked:not(.busy) {
+  opacity: 1;
+}
+.skin-option-card.locked .skin-option-thumb {
+  filter: grayscale(1);
+  opacity: 0.4;
+}
+.skin-option-card.locked .skin-option-text strong {
+  color: var(--ink-secondary-surface);
 }
 .skin-option-left {
   display: flex;
@@ -510,12 +576,13 @@ async function chooseSkin(skinId: string) {
   gap: 12px;
   min-width: 0;
 }
-.skin-swatch {
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  border: 2px solid var(--ink);
+.skin-option-thumb {
+  width: 42px;
+  height: 42px;
+  object-fit: contain;
   flex-shrink: 0;
+  user-select: none;
+  -webkit-user-drag: none;
 }
 .skin-option-text {
   display: grid;
@@ -523,17 +590,17 @@ async function chooseSkin(skinId: string) {
 }
 .skin-option-text strong {
   font-size: 14px;
-  color: var(--ink);
+  color: var(--ink-primary);
 }
 .skin-option-text small {
   font-size: 12px;
-  color: var(--muted-surface);
+  color: var(--ink-secondary-surface);
 }
 .skin-active-pill {
   padding: 3px 10px;
   border-radius: 100px;
-  background: var(--ink);
-  color: var(--white);
+  background: var(--ink-primary);
+  color: var(--surface-card);
   font-size: 12px;
   font-weight: 600;
   flex-shrink: 0;
