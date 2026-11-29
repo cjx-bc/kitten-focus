@@ -1,0 +1,1810 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>小猫专注 · 暖纸墨绘风（路线 A）全页面交互式设计原型预览</title>
+    <style>
+      @font-face {
+        font-family: 'Nunito';
+        src: url('../../public/fonts/Nunito.ttf') format('truetype');
+        font-weight: 200 1000;
+        font-display: swap;
+      }
+      :root {
+        --bg-paper: #faf8f4;
+        --bg-paper-deep: #f3efe8;
+        --surface-card: #ffffff;
+        --surface-soft: #efece5;
+        --ink-primary: #1e1d1b;
+        --ink-secondary: #6e6a63;
+        --ink-secondary-surface: #5e5a53;
+        --ink-line: rgba(30, 29, 27, 0.1);
+        --field-line: rgba(30, 29, 27, 0.14);
+        --focus: #7a756d;
+        --accent-vermilion: #e84d38;
+        --accent-crimson: #c13a25;
+        --accent-vermilion-soft: rgba(232, 77, 56, 0.07);
+        --accent-vermilion-line: rgba(232, 77, 56, 0.35);
+        --radius: 20px;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+        background: var(--bg-paper-deep);
+        color: var(--ink-primary);
+        line-height: 1.55;
+      }
+      .num {
+        font-family: 'Nunito', sans-serif;
+        font-variant-numeric: tabular-nums;
+      }
+      header.doc-bar {
+        position: sticky;
+        top: 0;
+        z-index: 30;
+        background: rgba(250, 248, 244, 0.94);
+        backdrop-filter: blur(8px);
+        border-bottom: 1px solid var(--ink-line);
+        padding: 12px 24px;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-weight: 700;
+        font-size: 15px;
+      }
+      .brand img {
+        width: 32px;
+        height: 32px;
+        border-radius: 9px;
+        border: 1px solid var(--ink-line);
+      }
+      nav.jump {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+      nav.jump a {
+        color: var(--ink-secondary);
+        text-decoration: none;
+        font-size: 12px;
+        font-weight: 600;
+        padding: 6px 11px;
+        border-radius: 999px;
+        background: var(--surface-soft);
+      }
+      nav.jump a:hover {
+        background: var(--ink-primary);
+        color: #fff;
+      }
+      main {
+        max-width: 1520px;
+        margin: 0 auto;
+        padding: 26px 24px 72px;
+      }
+      section.block {
+        margin-bottom: 52px;
+        scroll-margin-top: 72px;
+      }
+      section.block > h2 {
+        margin: 0 0 6px;
+        font-size: 21px;
+        letter-spacing: -0.02em;
+      }
+      section.block > p.sub {
+        margin: 0 0 18px;
+        color: var(--ink-secondary);
+        font-size: 13px;
+      }
+
+      /* Phone Grid */
+      .phones {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+        gap: 20px;
+        align-items: start;
+      }
+      .phone-wrap {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .phone-caption {
+        font-size: 12px;
+        font-weight: 700;
+        color: var(--ink-secondary);
+        padding-left: 6px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+      }
+      .phone-caption code {
+        font-weight: 600;
+        background: var(--surface-soft);
+        padding: 2px 7px;
+        border-radius: 6px;
+        color: var(--ink-primary);
+      }
+      .phone {
+        background: var(--bg-paper);
+        border: 1px solid var(--ink-line);
+        border-radius: 30px;
+        overflow: hidden;
+        box-shadow: 0 14px 36px rgba(30, 29, 27, 0.08);
+        display: flex;
+        flex-direction: column;
+        height: 650px;
+        position: relative;
+      }
+      .phone.deep {
+        background: var(--bg-paper-deep);
+      }
+      .phone-body {
+        flex: 1;
+        padding: 18px 18px 14px;
+        display: flex;
+        flex-direction: column;
+        overflow-y: auto;
+        scrollbar-width: none;
+      }
+      .phone-body::-webkit-scrollbar {
+        display: none;
+      }
+      .tabbar {
+        height: 56px;
+        flex-shrink: 0;
+        background: var(--bg-paper);
+        border-top: 1px solid var(--ink-line);
+        display: grid;
+        grid-template-columns: repeat(5, 1fr);
+        align-items: center;
+        padding: 0 8px;
+      }
+      .tabbar span {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        opacity: 0.45;
+      }
+      .tabbar span.active {
+        opacity: 1;
+      }
+      .tabbar img {
+        width: 23px;
+        height: 23px;
+        object-fit: contain;
+      }
+
+      /* Reusable UI atoms */
+      .row-between {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      .pill-btn {
+        background: var(--surface-card);
+        border: 1px solid var(--ink-line);
+        border-radius: 999px;
+        padding: 7px 13px;
+        font-size: 12px;
+        font-weight: 600;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .pill-btn.soft {
+        background: var(--surface-soft);
+        border-color: transparent;
+        color: var(--ink-secondary-surface);
+      }
+      .pill-btn.dark {
+        background: var(--ink-primary);
+        border-color: var(--ink-primary);
+        color: #fff;
+      }
+      .circle-btn {
+        width: 38px;
+        height: 38px;
+        border-radius: 999px;
+        background: var(--surface-card);
+        border: 1px solid var(--ink-line);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        position: relative;
+        font-size: 14px;
+        font-weight: 700;
+        flex-shrink: 0;
+      }
+      .circle-btn img {
+        width: 19px;
+        height: 19px;
+      }
+      .circle-btn .dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 999px;
+        background: var(--accent-vermilion);
+        position: absolute;
+        top: 6px;
+        right: 6px;
+      }
+      .cta-primary {
+        width: 100%;
+        min-height: 46px;
+        border-radius: 999px;
+        border: 0;
+        background: var(--ink-primary);
+        color: #fff;
+        font-weight: 700;
+        font-size: 14px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        cursor: pointer;
+      }
+      .cta-secondary {
+        width: 100%;
+        min-height: 44px;
+        border-radius: 999px;
+        border: 1px solid var(--ink-line);
+        background: var(--surface-card);
+        color: var(--ink-primary);
+        font-weight: 600;
+        font-size: 13px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        cursor: pointer;
+      }
+      .cta-soft {
+        width: 100%;
+        min-height: 44px;
+        border-radius: 999px;
+        border: 0;
+        background: var(--surface-soft);
+        color: var(--ink-primary);
+        font-weight: 600;
+        font-size: 13px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+      }
+      .card {
+        background: var(--surface-card);
+        border: 1px solid var(--ink-line);
+        border-radius: var(--radius);
+        padding: 14px;
+      }
+      .group-card {
+        background: var(--surface-card);
+        border: 1px solid var(--ink-line);
+        border-radius: var(--radius);
+        overflow: hidden;
+      }
+      .group-row {
+        padding: 12px 14px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        font-size: 13px;
+        border-bottom: 1px solid var(--ink-line);
+      }
+      .group-row:last-child {
+        border-bottom: 0;
+      }
+      .group-row small {
+        display: block;
+        color: var(--ink-secondary);
+        font-size: 11px;
+      }
+      .sec-label {
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--ink-secondary);
+        margin: 12px 0 6px 4px;
+      }
+      .switch {
+        width: 40px;
+        height: 24px;
+        border-radius: 999px;
+        background: #d8d3c9;
+        position: relative;
+        flex-shrink: 0;
+      }
+      .switch::after {
+        content: '';
+        position: absolute;
+        width: 18px;
+        height: 18px;
+        border-radius: 50%;
+        background: #fff;
+        top: 3px;
+        left: 3px;
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+      }
+      .switch.on {
+        background: var(--ink-primary);
+      }
+      .switch.on::after {
+        left: 19px;
+      }
+      .input-a {
+        width: 100%;
+        border: 1.5px solid var(--field-line);
+        border-radius: 12px;
+        background: var(--surface-soft);
+        padding: 10px 12px;
+        font-size: 13px;
+        color: var(--ink-primary);
+        outline: none;
+      }
+      .input-a:focus {
+        background: #fff;
+        border-color: var(--focus);
+      }
+
+      /* Focus Standby */
+      .focus-hero {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        text-align: center;
+        gap: 6px;
+      }
+      .pet-main {
+        width: 152px;
+        height: 152px;
+        object-fit: contain;
+      }
+      .clock {
+        font-size: 62px;
+        font-weight: 900;
+        line-height: 1.04;
+        letter-spacing: -0.05em;
+      }
+      .clock-hint {
+        font-size: 12px;
+        color: var(--ink-secondary);
+      }
+      .ruler {
+        width: 86%;
+        height: 12px;
+        margin: 3px 0 5px;
+        background: repeating-linear-gradient(to right, rgba(30, 29, 27, 0.22) 0 1px, transparent 1px 8px);
+        mask-image: linear-gradient(to right, transparent, #000 18%, #000 82%, transparent);
+        -webkit-mask-image: linear-gradient(to right, transparent, #000 18%, #000 82%, transparent);
+      }
+      .quick-mins {
+        display: flex;
+        gap: 6px;
+        margin-bottom: 8px;
+      }
+      .quick-mins span {
+        font-size: 12px;
+        padding: 5px 10px;
+        border-radius: 999px;
+        background: var(--surface-soft);
+        color: var(--ink-secondary-surface);
+      }
+      .quick-mins span.on {
+        background: var(--ink-primary);
+        color: #fff;
+        font-weight: 700;
+      }
+
+      /* Week Farm */
+      .farm-stage {
+        position: relative;
+        flex: 1;
+        min-height: 410px;
+        border-radius: 20px;
+        overflow: hidden;
+        border: 1px solid var(--ink-line);
+        background: url('sliced/backgrounds/farm-hill-bg.webp') center bottom / cover no-repeat;
+      }
+      .farm-pet {
+        position: absolute;
+        cursor: pointer;
+        transition: transform 180ms ease;
+      }
+      .farm-pet:hover {
+        transform: translateY(-6px) scale(1.08);
+      }
+      .farm-card {
+        position: absolute;
+        left: 10px;
+        right: 10px;
+        bottom: 10px;
+        background: var(--surface-card);
+        border: 1px solid var(--ink-line);
+        border-radius: 18px;
+        padding: 11px 12px;
+        box-shadow: 0 8px 24px rgba(30, 29, 27, 0.08);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      .farm-card strong {
+        display: block;
+        font-size: 12.5px;
+      }
+      .farm-card small {
+        color: var(--ink-secondary);
+        font-size: 11px;
+      }
+
+      /* Calendar Segmented & Subviews */
+      .seg {
+        display: inline-flex;
+        background: #e6e1d8;
+        padding: 3px;
+        border-radius: 12px;
+        font-size: 12px;
+      }
+      .seg button {
+        border: 0;
+        background: transparent;
+        padding: 4px 9px;
+        border-radius: 9px;
+        color: var(--ink-secondary-surface);
+        font: inherit;
+        cursor: pointer;
+      }
+      .seg button.on {
+        background: var(--surface-card);
+        color: var(--ink-primary);
+        font-weight: 700;
+      }
+      .week-strip {
+        display: grid;
+        grid-template-columns: repeat(7, 1fr);
+        text-align: center;
+        gap: 4px;
+        margin: 10px 0 12px;
+        font-size: 11.5px;
+      }
+      .week-strip .day {
+        padding: 5px 0;
+        border-radius: 11px;
+      }
+      .week-strip .day.on {
+        background: var(--ink-primary);
+        color: #fff;
+        font-weight: 700;
+      }
+      .tl-item {
+        margin-bottom: 10px;
+      }
+      .tl-time {
+        font-size: 11.5px;
+        color: var(--ink-secondary);
+        display: flex;
+        justify-content: space-between;
+        margin-bottom: 4px;
+      }
+      .tl-card {
+        background: var(--surface-card);
+        border: 1px solid var(--ink-line);
+        border-radius: var(--radius);
+        padding: 11px 12px;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .tl-card.fail {
+        background: var(--accent-vermilion-soft);
+        border: 1px dashed var(--accent-vermilion-line);
+      }
+      .tl-card img {
+        width: 42px;
+        height: 42px;
+        object-fit: contain;
+        flex-shrink: 0;
+      }
+      .tl-card strong {
+        display: block;
+        font-size: 13px;
+      }
+      .tl-card small {
+        display: block;
+        color: var(--ink-secondary);
+        font-size: 11.5px;
+      }
+      .course-grid {
+        display: grid;
+        grid-template-columns: 28px repeat(5, 1fr);
+        gap: 5px;
+        font-size: 11px;
+        margin-top: 8px;
+      }
+      .course-head {
+        text-align: center;
+        color: var(--ink-secondary);
+        font-weight: 600;
+        padding-bottom: 4px;
+      }
+      .course-slot {
+        color: var(--ink-secondary);
+        text-align: center;
+        padding-top: 10px;
+      }
+      .course-cell {
+        border-radius: 12px;
+        padding: 7px 5px;
+        font-size: 11px;
+        line-height: 1.35;
+        border: 1px solid var(--ink-line);
+        background: var(--surface-card);
+      }
+      .course-cell.c1 {
+        background: rgba(30, 29, 27, 0.06);
+        border-color: rgba(30, 29, 27, 0.16);
+      }
+      .course-cell.c2 {
+        background: rgba(232, 77, 56, 0.08);
+        border-color: rgba(232, 77, 56, 0.25);
+      }
+      .course-cell.c3 {
+        background: rgba(110, 128, 114, 0.12);
+        border-color: rgba(110, 128, 114, 0.28);
+      }
+
+      /* Stats */
+      .bars {
+        display: grid;
+        grid-template-columns: repeat(7, 1fr);
+        align-items: end;
+        gap: 6px;
+        height: 106px;
+        padding-top: 18px;
+      }
+      .bar-col {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 4px;
+      }
+      .bar-stick {
+        width: 15px;
+        border-radius: 6px 6px 2px 2px;
+        background: #d6d1c7;
+        position: relative;
+      }
+      .bar-stick.hit {
+        background: var(--ink-primary);
+      }
+      .bar-stick.peak::before {
+        content: '2500';
+        position: absolute;
+        top: -20px;
+        left: 50%;
+        transform: translateX(-50%);
+        background: var(--accent-vermilion);
+        color: #fff;
+        font-size: 10px;
+        font-family: 'Nunito', sans-serif;
+        padding: 1px 5px;
+        border-radius: 999px;
+      }
+      .bar-col span {
+        font-size: 11px;
+        color: var(--ink-secondary);
+      }
+      .heatmap {
+        display: grid;
+        grid-template-columns: repeat(22, 1fr);
+        gap: 3px;
+      }
+      .hm {
+        aspect-ratio: 1;
+        border-radius: 2px;
+        background: #eae5dc;
+      }
+      .hm.l1 { background: #d7cfc4; }
+      .hm.l2 { background: rgba(232, 77, 56, 0.42); }
+      .hm.l3 { background: var(--accent-vermilion); }
+      .hm.l4 { background: var(--ink-primary); }
+      .donut {
+        width: 78px;
+        height: 78px;
+        border-radius: 50%;
+        background: conic-gradient(#1e1d1b 0 42%, #5e5a53 42% 68%, #9b958b 68% 85%, #e84d38 85% 100%);
+        display: grid;
+        place-items: center;
+        flex-shrink: 0;
+      }
+      .donut-hole {
+        width: 48px;
+        height: 48px;
+        border-radius: 50%;
+        background: #fff;
+        display: grid;
+        place-items: center;
+        font-weight: 800;
+        font-size: 13px;
+      }
+
+      /* Active Focus / Swipe track / Chips */
+      .swipe-track {
+        background: var(--surface-soft);
+        border-radius: 999px;
+        height: 46px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 4px 14px 4px 4px;
+        font-size: 12px;
+        color: var(--ink-secondary-surface);
+        width: 100%;
+      }
+      .swipe-thumb {
+        width: 38px;
+        height: 38px;
+        border-radius: 50%;
+        background: var(--surface-card);
+        border: 1px solid var(--ink-line);
+        display: grid;
+        place-items: center;
+        font-weight: 700;
+      }
+      .chip-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        justify-content: center;
+      }
+      .chip-row span {
+        font-size: 12px;
+        padding: 5px 10px;
+        border-radius: 999px;
+        background: var(--surface-soft);
+        color: var(--ink-secondary-surface);
+      }
+
+      /* Sheet Modal Preview inside phone */
+      .sheet-backdrop {
+        position: absolute;
+        inset: 0;
+        background: rgba(30, 29, 27, 0.36);
+        display: flex;
+        align-items: flex-end;
+        padding: 12px;
+      }
+      .sheet-box {
+        width: 100%;
+        background: var(--bg-paper);
+        border-radius: var(--radius);
+        padding: 16px;
+        box-shadow: 0 20px 50px rgba(30, 29, 27, 0.22);
+        max-height: 92%;
+        overflow-y: auto;
+      }
+      .sheet-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 12px;
+      }
+      .sheet-head h3 {
+        margin: 0;
+        font-size: 16px;
+      }
+
+      /* Pet Picker & White Noise Grids */
+      .mini-pets {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 8px;
+        margin: 10px 0 12px;
+      }
+      .mini-pet {
+        background: var(--surface-card);
+        border: 1px solid var(--ink-line);
+        border-radius: 14px;
+        padding: 6px 4px;
+        text-align: center;
+        font-size: 10.5px;
+      }
+      .mini-pet.on {
+        border: 1.5px solid var(--ink-primary);
+      }
+      .mini-pet.locked img {
+        opacity: 0.25;
+        filter: grayscale(1);
+      }
+      .mini-pet img {
+        width: 40px;
+        height: 40px;
+        object-fit: contain;
+        display: block;
+        margin: 0 auto 2px;
+      }
+      .wn-grid {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 8px;
+        margin-bottom: 14px;
+      }
+      .wn-tile {
+        background: var(--surface-card);
+        border: 1px solid var(--ink-line);
+        border-radius: 16px;
+        padding: 12px 6px;
+        text-align: center;
+        font-size: 12px;
+      }
+      .wn-tile.on {
+        border: 1.5px solid var(--ink-primary);
+        background: var(--surface-soft);
+        font-weight: 700;
+      }
+      .wn-tile img {
+        width: 30px;
+        height: 30px;
+        display: block;
+        margin: 0 auto 4px;
+      }
+
+      /* 4-color weekly matrix */
+      .four-grid {
+        display: grid;
+        grid-template-columns: 28px repeat(7, 1fr);
+        gap: 3px;
+        font-size: 10px;
+        margin: 8px 0 10px;
+      }
+      .fc {
+        height: 11px;
+        border-radius: 2px;
+        background: #ebe6dd;
+      }
+      .fc.focus { background: #1e1d1b; }
+      .fc.pause { background: #cfc9be; }
+      .fc.early { background: #e84d38; }
+      .fc.manual { background: #8c9a8e; }
+
+      /* Official Web Landing */
+      .web-frame {
+        background: var(--bg-paper);
+        border: 1px solid var(--ink-line);
+        border-radius: 24px;
+        overflow: hidden;
+        box-shadow: 0 14px 36px rgba(30, 29, 27, 0.06);
+      }
+      .web-nav {
+        padding: 16px 28px;
+        border-bottom: 1px solid var(--ink-line);
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+      }
+      .web-hero {
+        padding: 36px 28px;
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+        gap: 28px;
+        align-items: center;
+      }
+      .web-hero h1 {
+        font-size: 36px;
+        line-height: 1.15;
+        margin: 8px 0 12px;
+        letter-spacing: -0.03em;
+      }
+      .web-hero h1 span {
+        border-bottom: 4px solid var(--accent-vermilion);
+      }
+      .web-dl {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        background: var(--ink-primary);
+        color: #fff;
+        padding: 13px 24px;
+        border-radius: 999px;
+        font-weight: 700;
+        font-size: 15px;
+        margin-top: 12px;
+      }
+      .web-preview-box {
+        background: var(--bg-paper-deep);
+        border: 1px solid var(--ink-line);
+        border-radius: 24px;
+        padding: 20px;
+        display: flex;
+        align-items: center;
+        justify-content: space-around;
+        gap: 16px;
+        flex-wrap: wrap;
+      }
+
+      /* Swatches & Assets */
+      .swatches {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+        gap: 10px;
+      }
+      .swatch {
+        background: var(--surface-card);
+        border: 1px solid var(--ink-line);
+        border-radius: 16px;
+        overflow: hidden;
+      }
+      .swatch .chip {
+        height: 46px;
+        border-bottom: 1px solid var(--ink-line);
+      }
+      .swatch .meta {
+        padding: 9px 11px;
+        font-size: 12px;
+      }
+      .swatch code {
+        display: block;
+        font-weight: 700;
+      }
+      .gallery {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(106px, 1fr));
+        gap: 10px;
+      }
+      .tile {
+        background: var(--bg-paper);
+        border: 1px solid var(--ink-line);
+        border-radius: 16px;
+        padding: 9px 6px;
+        text-align: center;
+      }
+      .tile img {
+        width: 66px;
+        height: 66px;
+        object-fit: contain;
+      }
+      .tile span {
+        display: block;
+        margin-top: 4px;
+        font-size: 11px;
+        color: var(--ink-secondary);
+      }
+    </style>
+  </head>
+  <body>
+    <header class="doc-bar">
+      <div class="brand">
+        <img src="sliced/app-icon/app-icon-1024.png" alt="小猫专注图标" />
+        <span>小猫专注 · 暖纸墨绘风（路线 A）全页面设计预览（19 个界面）</span>
+      </div>
+      <nav class="jump">
+        <a href="#tabs-5">1. 五栏主界面</a>
+        <a href="#focus-flow">2. 专注与休息闭环</a>
+        <a href="#secondary-pages">3. 待办/锁机/安全中心</a>
+        <a href="#sheets-4">4. 高频单层弹窗</a>
+        <a href="#native-android">5. Android 原生界面</a>
+        <a href="#web-landing">6. 官网 Web 下载页</a>
+        <a href="#tokens-assets">7. 色卡与资产墙</a>
+      </nav>
+    </header>
+
+    <main>
+      <!-- SECTION 1: 5 MAIN TABS -->
+      <section class="block" id="tabs-5">
+        <h2>1. 五栏主页面全览（专注 / 时间轴·日程·课表 / 一周农场 / 统计 / 我的）</h2>
+        <p class="sub">
+          完整覆盖底部五栏全部一级路由。提示：在「时间轴」卡片顶部可直接点击切换 <strong>时间轴 / 日程 / 课表</strong> 三种视图；在「一周农场」草坡中可点击任意小动物切换底部浮卡。
+        </p>
+        <div class="phones">
+          <!-- 1. /focus Standby -->
+          <div class="phone-wrap">
+            <div class="phone-caption"><span>① 专注待机首屏（D1 均衡顶栏）</span><code>/focus</code></div>
+            <div class="phone">
+              <div class="phone-body">
+                <div class="row-between">
+                  <span class="pill-btn">微积分真题演练 ▾</span>
+                  <div style="display: flex; gap: 7px">
+                    <span class="circle-btn" title="学霸模式（已开启）">
+                      <img src="sliced/icons/feature/study-shield.webp" alt="学霸模式" />
+                      <i class="dot"></i>
+                    </span>
+                    <span class="circle-btn" title="离线白噪音">
+                      <img src="sliced/icons/white-noise/rain.webp" alt="白噪音" />
+                    </span>
+                  </div>
+                </div>
+                <div class="focus-hero">
+                  <img class="pet-main" src="sliced/pets/black-cat/stage-3.webp" alt="小黑猫" />
+                  <span class="pill-btn soft" style="padding: 5px 11px; font-size: 11.5px">小黑猫 · 换伙伴 ▾</span>
+                  <div class="clock num">45:00</div>
+                  <div class="clock-hint">倒计时 · 滑动数字调节时长</div>
+                  <div class="ruler"></div>
+                  <div class="quick-mins">
+                    <span>15</span><span>25</span><span class="on">45</span><span>60</span><span>正计时</span>
+                  </div>
+                </div>
+                <button class="cta-primary" type="button">▶ 开始专注</button>
+              </div>
+              <div class="tabbar">
+                <span class="active"><img src="sliced/icons/nav/focus.webp" alt="专注" /></span>
+                <span><img src="sliced/icons/nav/calendar.webp" alt="时间轴" /></span>
+                <span><img src="sliced/icons/nav/cat.webp" alt="农场" /></span>
+                <span><img src="sliced/icons/nav/statistics.webp" alt="统计" /></span>
+                <span><img src="sliced/icons/nav/settings-paw.webp" alt="我的" /></span>
+              </div>
+            </div>
+          </div>
+
+          <!-- 2. /calendar (Interactive Timeline / Schedule / Timetable) -->
+          <div class="phone-wrap">
+            <div class="phone-caption"><span>② 时间轴 / 日程 / 课表（可点切换）</span><code>/calendar</code></div>
+            <div class="phone deep">
+              <div class="phone-body">
+                <div class="row-between">
+                  <strong id="cal-heading" style="font-size: 19px">时间轴</strong>
+                  <div class="seg" id="cal-seg">
+                    <button type="button" class="on" data-tab="timeline">时间轴</button>
+                    <button type="button" data-tab="schedule">日程</button>
+                    <button type="button" data-tab="timetable">课表</button>
+                  </div>
+                </div>
+
+                <!-- Subview A: Timeline -->
+                <div id="cal-view-timeline">
+                  <div class="week-strip">
+                    <div class="day">一<br /><span class="num">23</span></div>
+                    <div class="day">二<br /><span class="num">24</span></div>
+                    <div class="day">三<br /><span class="num">25</span></div>
+                    <div class="day">四<br /><span class="num">26</span></div>
+                    <div class="day">五<br /><span class="num">27</span></div>
+                    <div class="day on">六<br /><span class="num">28</span></div>
+                    <div class="day">日<br /><span class="num">29</span></div>
+                  </div>
+                  <div class="row-between" style="margin-bottom: 10px">
+                    <small style="color: var(--ink-secondary); font-size: 12px">11 月 28 日 周六</small>
+                    <div style="display: flex; gap: 6px">
+                      <span class="pill-btn" style="padding: 4px 9px; font-size: 11px">+ 补录</span>
+                      <span class="pill-btn" style="padding: 4px 9px; font-size: 11px">周分布图 ›</span>
+                    </div>
+                  </div>
+                  <div class="tl-item">
+                    <div class="tl-time"><span class="num">08:15 — 08:40</span><span>25 分钟</span></div>
+                    <div class="tl-card">
+                      <img src="sliced/pets/black-cat/stage-3.webp" alt="小黑猫" />
+                      <div><strong>背单词 60 词</strong><small>英语 · 正常结束 · 状态很稳</small></div>
+                    </div>
+                  </div>
+                  <div class="tl-item">
+                    <div class="tl-time"><span class="num">09:10 — 09:55</span><span>45 分钟</span></div>
+                    <div class="tl-card">
+                      <img src="sliced/pets/yellow-chick/stage-3.webp" alt="小黄鸡" />
+                      <div><strong>微积分真题演练</strong><small>高数 · 正常结束 · 压轴题搞懂</small></div>
+                    </div>
+                  </div>
+                  <div class="tl-item">
+                    <div class="tl-time"><span class="num">10:25 — 10:36</span><span>11 分钟</span></div>
+                    <div class="tl-card fail">
+                      <img src="sliced/pets/common/ghost-fail.webp" alt="幽灵" />
+                      <div>
+                        <strong style="color: var(--accent-crimson)">阅读理解两篇</strong>
+                        <small style="color: var(--accent-crimson)">提前结束 · 下楼取快递打断</small>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Subview B: Schedule -->
+                <div id="cal-view-schedule" hidden>
+                  <div class="week-strip">
+                    <div class="day">一<br /><span class="num">23</span></div>
+                    <div class="day">二<br /><span class="num">24</span></div>
+                    <div class="day">三<br /><span class="num">25</span></div>
+                    <div class="day">四<br /><span class="num">26</span></div>
+                    <div class="day">五<br /><span class="num">27</span></div>
+                    <div class="day on">六<br /><span class="num">28</span></div>
+                    <div class="day">日<br /><span class="num">29</span></div>
+                  </div>
+                  <div class="row-between" style="margin-bottom: 10px">
+                    <span style="font-size: 13px; font-weight: 700">11 月 28 日 · 3 项日程</span>
+                    <span class="pill-btn dark" style="padding: 5px 11px">+ 添加日程</span>
+                  </div>
+                  <div class="tl-item">
+                    <div class="tl-time"><span class="num">09:00 — 10:30</span><span>已关联待办</span></div>
+                    <div class="card">
+                      <strong style="font-size: 13.5px; display: block">高数中值定理专题复习</strong>
+                      <small style="color: var(--ink-secondary); font-size: 12px">高等数学 · 提前 10 分钟提醒</small>
+                    </div>
+                  </div>
+                  <div class="tl-item">
+                    <div class="tl-time"><span class="num">14:30 — 16:00</span><span>个人安排</span></div>
+                    <div class="card">
+                      <strong style="font-size: 13.5px; display: block">图书馆小组讨论</strong>
+                      <small style="color: var(--ink-secondary); font-size: 12px">三楼研讨室 304</small>
+                    </div>
+                  </div>
+                  <div class="tl-item">
+                    <div class="tl-time"><span class="num">20:00 — 21:00</span><span>每周重复</span></div>
+                    <div class="card">
+                      <strong style="font-size: 13.5px; display: block">英语真题阅读精读</strong>
+                      <small style="color: var(--ink-secondary); font-size: 12px">点开可直接开始关联专注</small>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Subview C: Timetable -->
+                <div id="cal-view-timetable" hidden>
+                  <div class="row-between" style="margin: 10px 0 6px">
+                    <span class="pill-btn" style="padding: 4px 10px">‹ 第 12 教学周 ›</span>
+                    <span class="pill-btn" style="padding: 4px 10px">+ 添课 · ⋯</span>
+                  </div>
+                  <div class="course-grid">
+                    <div></div>
+                    <div class="course-head">一</div>
+                    <div class="course-head">二</div>
+                    <div class="course-head">三</div>
+                    <div class="course-head">四</div>
+                    <div class="course-head">五</div>
+
+                    <div class="course-slot num">1-2</div>
+                    <div class="course-cell c1"><strong>高等数学</strong><br />教A-204</div>
+                    <div></div>
+                    <div class="course-cell c1"><strong>高等数学</strong><br />教A-204</div>
+                    <div></div>
+                    <div class="course-cell c3"><strong>大学英语</strong><br />外语楼301</div>
+
+                    <div class="course-slot num">3-4</div>
+                    <div></div>
+                    <div class="course-cell c2"><strong>数据结构</strong><br />计科楼108</div>
+                    <div></div>
+                    <div class="course-cell c2"><strong>数据结构</strong><br />计科楼108</div>
+                    <div></div>
+
+                    <div class="course-slot num">5-6</div>
+                    <div class="course-cell c3"><strong>操作系统</strong><br />信息楼402</div>
+                    <div></div>
+                    <div class="course-cell c3"><strong>操作系统</strong><br />信息楼402</div>
+                    <div class="course-cell c1"><strong>线性代数</strong><br />教B-102</div>
+                    <div></div>
+                  </div>
+                  <p style="font-size: 11.5px; color: var(--ink-secondary); margin: 12px 2px 0">
+                    说明：课程块取消单侧色条，改用柔底 + 1px 细边，支持单双周与单次停课/调课。
+                  </p>
+                </div>
+              </div>
+              <div class="tabbar">
+                <span><img src="sliced/icons/nav/focus.webp" alt="专注" /></span>
+                <span class="active"><img src="sliced/icons/nav/calendar.webp" alt="时间轴" /></span>
+                <span><img src="sliced/icons/nav/cat.webp" alt="农场" /></span>
+                <span><img src="sliced/icons/nav/statistics.webp" alt="统计" /></span>
+                <span><img src="sliced/icons/nav/settings-paw.webp" alt="我的" /></span>
+              </div>
+            </div>
+          </div>
+
+          <!-- 3. /cat Week Farm -->
+          <div class="phone-wrap">
+            <div class="phone-caption"><span>③ 一周农场全草坡（D2 可点互动）</span><code>/cat</code></div>
+            <div class="phone">
+              <div class="phone-body">
+                <div class="row-between" style="margin-bottom: 8px">
+                  <div>
+                    <strong style="font-size: 17px">‹ 一周农场 ›</strong>
+                    <small style="display: block; color: var(--ink-secondary); font-size: 11.5px">11 月 23 日–29 日</small>
+                  </div>
+                  <span class="pill-btn soft num">🐾 23 · ⋯</span>
+                </div>
+                <div class="farm-stage">
+                  <img class="farm-pet" style="top: 43%; left: 14%; width: 44px; height: 44px" src="sliced/pets/yellow-chick/stage-3.webp" data-title="小黄鸡 · 英语背单词" data-meta="11 月 24 日 08:15–08:40 · 实际专注 25 分钟" alt="小黄鸡" />
+                  <img class="farm-pet" style="top: 46%; left: 66%; width: 46px; height: 46px" src="sliced/pets/white-goose/stage-3.webp" data-title="大白鹅 · 线性代数刷题" data-meta="11 月 25 日 19:00–19:45 · 实际专注 45 分钟" alt="大白鹅" />
+                  <img class="farm-pet" style="top: 56%; left: 32%; width: 56px; height: 56px" src="sliced/pets/black-cat/stage-3.webp" data-title="小黑猫 · 操作系统笔记整理" data-meta="11 月 23 日 12:00–12:50 · 实际专注 50 分钟" alt="小黑猫" />
+                  <img class="farm-pet" style="top: 59%; left: 72%; width: 54px; height: 54px" src="sliced/pets/orange-cat/stage-3.webp" data-title="小橘猫 · 计算机网络复盘" data-meta="11 月 26 日 15:10–15:55 · 实际专注 45 分钟" alt="小橘猫" />
+                  <img class="farm-pet" style="top: 66%; left: 10%; width: 50px; height: 50px" src="sliced/pets/light-deer/stage-3.webp" data-title="彩灯小鹿 · 晚自习自由专注" data-meta="11 月 27 日 21:00–22:00 · 实际专注 60 分钟" alt="彩灯小鹿" />
+                  <img class="farm-pet" style="top: 67%; left: 51%; width: 54px; height: 54px" src="sliced/pets/black-dragon/stage-3.webp" data-title="小黑龙 · 真题套卷模拟" data-meta="11 月 28 日 09:00–10:30 · 实际专注 90 分钟" alt="小黑龙" />
+                  <div class="farm-card">
+                    <div>
+                      <strong id="farm-card-title">小黑猫 · 操作系统笔记整理</strong>
+                      <small id="farm-card-meta">11 月 23 日 12:00–12:50 · 实际专注 50 分钟</small>
+                    </div>
+                    <span class="pill-btn soft" style="padding: 5px 9px; font-size: 11px">查看 ›</span>
+                  </div>
+                </div>
+              </div>
+              <div class="tabbar">
+                <span><img src="sliced/icons/nav/focus.webp" alt="专注" /></span>
+                <span><img src="sliced/icons/nav/calendar.webp" alt="时间轴" /></span>
+                <span class="active"><img src="sliced/icons/nav/cat.webp" alt="农场" /></span>
+                <span><img src="sliced/icons/nav/statistics.webp" alt="统计" /></span>
+                <span><img src="sliced/icons/nav/settings-paw.webp" alt="我的" /></span>
+              </div>
+            </div>
+          </div>
+
+          <!-- 4. /statistics -->
+          <div class="phone-wrap">
+            <div class="phone-caption"><span>④ 多维统计与 365 热力图</span><code>/statistics</code></div>
+            <div class="phone deep">
+              <div class="phone-body">
+                <div class="row-between" style="margin-bottom: 10px">
+                  <strong style="font-size: 19px">统计</strong>
+                  <span class="pill-btn" style="padding: 5px 10px">专注记录</span>
+                </div>
+                <div class="seg" style="width: 100%; justify-content: space-between; margin-bottom: 10px">
+                  <button type="button">日</button><button type="button">周</button><button type="button">月</button><button type="button" class="on">年</button><button type="button">累计</button>
+                </div>
+                <div class="card" style="margin-bottom: 10px">
+                  <div class="row-between" style="margin-bottom: 6px">
+                    <strong style="font-size: 13.5px">专注趋势</strong>
+                    <small class="num" style="color: var(--ink-secondary); font-size: 11.5px">日均 118 分钟</small>
+                  </div>
+                  <div class="bars">
+                    <div class="bar-col"><div class="bar-stick" style="height: 28px"></div><span>5月</span></div>
+                    <div class="bar-col"><div class="bar-stick hit" style="height: 58px"></div><span>6月</span></div>
+                    <div class="bar-col"><div class="bar-stick hit" style="height: 70px"></div><span>7月</span></div>
+                    <div class="bar-col"><div class="bar-stick hit peak" style="height: 82px"></div><span>8月</span></div>
+                    <div class="bar-col"><div class="bar-stick hit" style="height: 66px"></div><span>9月</span></div>
+                    <div class="bar-col"><div class="bar-stick hit" style="height: 74px"></div><span>10月</span></div>
+                    <div class="bar-col"><div class="bar-stick" style="height: 40px"></div><span>11月</span></div>
+                  </div>
+                </div>
+                <div class="card" style="margin-bottom: 10px">
+                  <div class="row-between" style="margin-bottom: 8px">
+                    <strong style="font-size: 13.5px">365 天年度热力图</strong>
+                    <small class="num" style="color: var(--ink-secondary); font-size: 11px">11/28 · 4次</small>
+                  </div>
+                  <div class="heatmap" id="hm"></div>
+                </div>
+                <div class="card">
+                  <div class="row-between" style="margin-bottom: 8px">
+                    <strong style="font-size: 13.5px">专注分布</strong>
+                    <small style="color: var(--ink-secondary); font-size: 11.5px">主题 · 按时长</small>
+                  </div>
+                  <div style="display: flex; align-items: center; gap: 14px">
+                    <div class="donut"><div class="donut-hole num">4 项</div></div>
+                    <div style="font-size: 11.5px; color: var(--ink-secondary); display: grid; gap: 3px">
+                      <span>● 高等数学 42%</span>
+                      <span>● 英语复习 26%</span>
+                      <span>● 专业课 17%</span>
+                      <span style="color: var(--accent-vermilion)">● 自由专注 15%</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div class="tabbar">
+                <span><img src="sliced/icons/nav/focus.webp" alt="专注" /></span>
+                <span><img src="sliced/icons/nav/calendar.webp" alt="时间轴" /></span>
+                <span><img src="sliced/icons/nav/cat.webp" alt="农场" /></span>
+                <span class="active"><img src="sliced/icons/nav/statistics.webp" alt="统计" /></span>
+                <span><img src="sliced/icons/nav/settings-paw.webp" alt="我的" /></span>
+              </div>
+            </div>
+          </div>
+
+          <!-- 5. /settings (My) -->
+          <div class="phone-wrap">
+            <div class="phone-caption"><span>⑤ 我的（三组清晰收纳，0 工程黑话）</span><code>/settings</code></div>
+            <div class="phone deep">
+              <div class="phone-body">
+                <strong style="font-size: 19px; margin-bottom: 4px">我的</strong>
+                <div class="sec-label">专注设置</div>
+                <div class="group-card">
+                  <div class="group-row"><span>默认专注时长</span><span style="color: var(--ink-secondary)">25 分钟 ›</span></div>
+                  <div class="group-row"><span>计时与休息</span><span style="color: var(--ink-secondary)">5 分钟 ›</span></div>
+                  <div class="group-row"><span>专注时屏幕常亮</span><span class="switch on"></span></div>
+                  <div class="group-row"><span>提醒与声音</span><span style="color: var(--ink-secondary)">›</span></div>
+                </div>
+
+                <div class="sec-label">专注保护</div>
+                <div class="group-card">
+                  <div class="group-row"><span>学霸模式</span><span style="color: var(--ink-secondary)">已开启 ›</span></div>
+                  <div class="group-row"><span>独立锁机</span><span style="color: var(--ink-secondary)">›</span></div>
+                  <div class="group-row">
+                    <div><span>轻看护</span><small>亮屏切走超 10 秒判定失败，锁屏通话豁免</small></div>
+                    <span class="switch on"></span>
+                  </div>
+                </div>
+
+                <div class="sec-label">数据与支持</div>
+                <div class="group-card">
+                  <div class="group-row"><span>本地备份与恢复</span><span style="color: var(--ink-secondary)">›</span></div>
+                  <div class="group-row"><span>高级保护与诊断</span><span style="color: var(--ink-secondary)">›</span></div>
+                  <div class="group-row"><span>检查更新与关于</span><span style="color: var(--ink-secondary)">v0.3.1 ›</span></div>
+                </div>
+              </div>
+              <div class="tabbar">
+                <span><img src="sliced/icons/nav/focus.webp" alt="专注" /></span>
+                <span><img src="sliced/icons/nav/calendar.webp" alt="时间轴" /></span>
+                <span><img src="sliced/icons/nav/cat.webp" alt="农场" /></span>
+                <span><img src="sliced/icons/nav/statistics.webp" alt="统计" /></span>
+                <span class="active"><img src="sliced/icons/nav/settings-paw.webp" alt="我的" /></span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SECTION 2: FOCUS ACTIVE / SETTLEMENT / REST FLOW -->
+      <section class="block" id="focus-flow">
+        <h2>2. 专注进行中、结算与休息全流程（4 张全屏沉浸页）</h2>
+        <p class="sub">
+          展示单局专注从进行中 → 正常结束 / 提前结束 → 自定义休息的完整闭环。提示：在「专注进行中」屏幕顶部可点按切换 <strong>普通成长态 / 学霸监工态</strong>。
+        </p>
+        <div class="phones">
+          <!-- 6. Focus Running -->
+          <div class="phone-wrap">
+            <div class="phone-caption"><span>⑥ 专注进行中（可切监工态）</span><code>/focus (running)</code></div>
+            <div class="phone">
+              <div class="phone-body">
+                <div class="row-between">
+                  <span style="font-size: 14px; font-weight: 700">微积分真题演练</span>
+                  <div style="display: flex; gap: 6px; align-items: center">
+                    <button type="button" id="toggle-strict-cat" class="pill-btn soft" style="cursor: pointer; padding: 5px 10px">切监工态</button>
+                    <span class="circle-btn">⋯</span>
+                  </div>
+                </div>
+                <div class="focus-hero">
+                  <img id="running-pet-img" class="pet-main" src="sliced/pets/black-cat/stage-2.webp" alt="成长中小黑猫" />
+                  <span id="running-stage-label" class="pill-btn soft" style="font-size: 11.5px; padding: 4px 11px">阶段 2 · 短尾奶猫成长中</span>
+                  <div class="clock num">24:52</div>
+                  <div class="clock-hint">专注进行中 · 屏幕常亮</div>
+                </div>
+                <div style="display: grid; gap: 10px">
+                  <div class="swipe-track">
+                    <span class="swipe-thumb">«</span>
+                    <span>左滑放弃本轮专注</span>
+                    <span style="width: 24px"></span>
+                  </div>
+                  <button class="cta-secondary" type="button">❚❚ 暂停</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 7. Focus Completed Settlement -->
+          <div class="phone-wrap">
+            <div class="phone-caption"><span>⑦ 正常结束结算页（合规文案）</span><code>/focus (win)</code></div>
+            <div class="phone">
+              <div class="phone-body" style="justify-content: space-between; text-align: center">
+                <div style="padding-top: 12px">
+                  <img src="sliced/pets/black-cat/state-win.webp" style="width: 148px; height: 148px; object-fit: contain" alt="养成成功" />
+                  <h3 style="margin: 6px 0 2px; font-size: 19px">本次专注正常结束</h3>
+                  <div class="num" style="font-size: 32px; font-weight: 900">25 分钟</div>
+                  <p style="margin: 4px 0 0; font-size: 12.5px; color: var(--ink-secondary)">
+                    <span style="color: var(--accent-vermilion); font-weight: 700">♥ 好感 +5</span> · 一周农场 +1 只小黑猫
+                  </p>
+                </div>
+                <div style="text-align: left">
+                  <label style="font-size: 12px; color: var(--ink-secondary); display: block; margin-bottom: 6px">复盘小结（可选）</label>
+                  <input class="input-a" value="中值定理三道压轴题全顺下来了" aria-label="复盘小结" />
+                  <div style="text-align: right; font-size: 11px; color: var(--ink-secondary); margin-top: 4px">14 / 100</div>
+                </div>
+                <div style="display: grid; gap: 8px">
+                  <button class="cta-primary" type="button">休息 5 分钟</button>
+                  <button class="cta-soft" type="button">返回首页</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 8. Focus Early End (Fail) -->
+          <div class="phone-wrap">
+            <div class="phone-caption"><span>⑧ 提前结束结算页（柔和黑色幽默）</span><code>/focus (early)</code></div>
+            <div class="phone">
+              <div class="phone-body" style="justify-content: space-between; text-align: center">
+                <div style="background: var(--accent-vermilion-soft); border: 1px dashed var(--accent-vermilion-line); border-radius: 20px; padding: 14px 12px">
+                  <img src="sliced/states/fail-melt.webp" style="width: 142px; height: 142px; object-fit: contain" alt="小黑猫融化" />
+                  <h3 style="margin: 4px 0; font-size: 17px; color: var(--accent-crimson)">完蛋！你的小黑猫挂了</h3>
+                  <p style="margin: 0; font-size: 12.5px; color: var(--accent-crimson)">已记录 11 分钟 · 好感 -5</p>
+                </div>
+                <div style="text-align: left">
+                  <input class="input-a" placeholder="记一句打断原因（可选）" aria-label="打断原因" />
+                  <div class="chip-row" style="margin-top: 8px; justify-content: flex-start">
+                    <span>回消息</span><span>刷视频</span><span>临时有事</span><span>走神了</span>
+                  </div>
+                </div>
+                <div style="display: grid; gap: 8px">
+                  <button class="cta-primary" type="button">返回首页</button>
+                  <button class="cta-secondary" type="button">↻ 重新开始</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 9. /rest -->
+          <div class="phone-wrap">
+            <div class="phone-caption"><span>⑨ 自定义休息倒计时页</span><code>/rest</code></div>
+            <div class="phone">
+              <div class="phone-body" style="justify-content: space-between; text-align: center">
+                <div class="row-between">
+                  <span style="font-size: 13px; color: var(--ink-secondary)">休息一会儿</span>
+                  <span class="pill-btn soft" style="font-size: 11px">番茄循环 · 开</span>
+                </div>
+                <div class="focus-hero">
+                  <img src="sliced/states/rest-teacup.webp" style="width: 170px; height: 170px; object-fit: contain" alt="茶杯黑猫休息" />
+                  <div class="clock num">04:32</div>
+                  <div class="clock-hint">离开屏幕远眺一下，结束后可自动开下一轮</div>
+                </div>
+                <button class="cta-soft" type="button">跳过休息</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SECTION 3: SECONDARY PAGES -->
+      <section class="block" id="secondary-pages">
+        <h2>3. 二级核心功能页与安全中心（常驻待办 / 独立锁机 / 高级保护与诊断）</h2>
+        <p class="sub">严格遵守 ADR 0003（子待办无完成勾选框）、ADR 0004（独立锁机隔离与如实边界）与三级渐进披露。</p>
+        <div class="phones">
+          <!-- 10. /tasks -->
+          <div class="phone-wrap">
+            <div class="phone-caption"><span>⑩ 常驻待办管理页（无勾选框）</span><code>/tasks</code></div>
+            <div class="phone deep">
+              <div class="phone-body">
+                <div class="row-between" style="margin-bottom: 6px">
+                  <strong style="font-size: 19px">‹ 待办</strong>
+                  <div style="display: flex; gap: 6px">
+                    <span class="pill-btn">自由专注</span>
+                    <span class="pill-btn dark">+ 主题</span>
+                  </div>
+                </div>
+                <small style="color: var(--ink-secondary); font-size: 12px; margin-bottom: 10px">11 月 28 日 周六 · 今日专注 1 小时 10 分</small>
+
+                <div class="row-between" style="margin: 6px 2px 6px">
+                  <strong style="font-size: 13px"><span style="color: var(--accent-vermilion)">●</span> 英语 ⌄</strong>
+                  <span style="color: var(--ink-secondary); font-size: 13px">+ · ⋯</span>
+                </div>
+                <div class="card" style="margin-bottom: 8px; padding: 12px 14px">
+                  <div class="row-between">
+                    <div>
+                      <strong style="font-size: 14px; display: block">背单词 60 词</strong>
+                      <small style="color: var(--ink-secondary); font-size: 11.5px">倒计时 · 25 分钟 · 今日 1 次</small>
+                    </div>
+                    <span class="circle-btn" style="background: var(--ink-primary); color: #fff">▶</span>
+                  </div>
+                </div>
+                <div class="card" style="margin-bottom: 12px; padding: 12px 14px">
+                  <div class="row-between">
+                    <div>
+                      <strong style="font-size: 14px; display: block">真题精听</strong>
+                      <small style="color: var(--ink-secondary); font-size: 11.5px">正计时 · 独立白名单（词典）</small>
+                    </div>
+                    <span class="circle-btn" style="background: var(--ink-primary); color: #fff">▶</span>
+                  </div>
+                </div>
+
+                <div class="row-between" style="margin: 4px 2px 6px">
+                  <strong style="font-size: 13px">● 高等数学 ⌄</strong>
+                  <span style="color: var(--ink-secondary); font-size: 13px">+ · ⋯</span>
+                </div>
+                <div class="card" style="padding: 12px 14px">
+                  <div class="row-between">
+                    <div>
+                      <strong style="font-size: 14px; display: block">微积分真题演练</strong>
+                      <small style="color: var(--ink-secondary); font-size: 11.5px">倒计时 · 45 分钟 · 今日 1 次</small>
+                    </div>
+                    <span class="circle-btn" style="background: var(--ink-primary); color: #fff">▶</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 11. /lock -->
+          <div class="phone-wrap">
+            <div class="phone-caption"><span>⑪ 独立锁机页（单主 CTA）</span><code>/lock</code></div>
+            <div class="phone deep">
+              <div class="phone-body" style="justify-content: space-between">
+                <div>
+                  <div class="row-between" style="margin-bottom: 6px">
+                    <strong style="font-size: 19px">‹ 独立锁机</strong>
+                    <img src="sliced/icons/feature/lock-padlock.webp" style="width: 22px; height: 22px" alt="锁机" />
+                  </div>
+                  <p style="margin: 0 0 12px; font-size: 12px; color: var(--ink-secondary)">
+                    独立于待办专注，适合睡前或午休戒手机，不计入专注统计与好感。
+                  </p>
+                  <div class="card" style="margin-bottom: 10px">
+                    <div class="row-between">
+                      <div>
+                        <strong style="font-size: 14px; display: block">睡前远离手机</strong>
+                        <small style="color: var(--ink-secondary); font-size: 11.5px">45 分钟 · 严格锁机 · 全局白名单</small>
+                      </div>
+                      <div style="display: flex; gap: 6px">
+                        <span class="pill-btn soft">编辑</span>
+                        <span class="pill-btn">开始</span>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="card" style="margin-bottom: 12px">
+                    <div class="row-between">
+                      <div>
+                        <strong style="font-size: 14px; display: block">午休 30 分钟</strong>
+                        <small style="color: var(--ink-secondary); font-size: 11.5px">30 分钟 · 普通锁机 · 独立白名单</small>
+                      </div>
+                      <div style="display: flex; gap: 6px">
+                        <span class="pill-btn soft">编辑</span>
+                        <span class="pill-btn">开始</span>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="card" style="padding: 11px 14px; font-size: 12.5px; color: var(--ink-secondary)">
+                    ▸ 锁机高级设置与历史（入口限制 · 历史记录）
+                  </div>
+                </div>
+                <button class="cta-primary" type="button">+ 新建锁机配置</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 12. /permissions Tier-3 Center -->
+          <div class="phone-wrap">
+            <div class="phone-caption"><span>⑫ 高级保护与诊断中心（Tier 3）</span><code>/permissions</code></div>
+            <div class="phone deep">
+              <div class="phone-body">
+                <strong style="font-size: 18px; margin-bottom: 10px">‹ 高级保护与诊断</strong>
+                <div class="seg" style="width: 100%; justify-content: space-between; margin-bottom: 12px; font-size: 11px">
+                  <button type="button" class="on">权限状态</button>
+                  <button type="button">离线帮助</button>
+                  <button type="button">故障恢复</button>
+                  <button type="button">紧急交互</button>
+                </div>
+                <div class="group-card" style="margin-bottom: 10px">
+                  <div class="group-row">
+                    <div><strong>使用情况访问</strong><small>日常应用限制主引擎（重启不掉权）</small></div>
+                    <span style="font-size: 12px; font-weight: 700">✓ 已就绪</span>
+                  </div>
+                  <div class="group-row">
+                    <div><strong>悬浮窗显示</strong><small>切入非白名单应用时即时弹出暖纸遮罩</small></div>
+                    <span style="font-size: 12px; font-weight: 700">✓ 已就绪</span>
+                  </div>
+                  <div class="group-row">
+                    <div><strong>后台运行不限制</strong><small>建议开启，不计入缺失权限（零红标）</small></div>
+                    <span style="font-size: 12px; color: var(--ink-secondary)">去设置 ›</span>
+                  </div>
+                  <div class="group-row">
+                    <div><strong>无障碍增强</strong><small>可选防退出增强，遵循厂商系统边界</small></div>
+                    <span style="font-size: 12px; color: var(--ink-secondary)">未开启 ›</span>
+                  </div>
+                </div>
+                <button class="cta-secondary" type="button">↻ 重新检查全部保护状态</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SECTION 4: 4 CORE SINGLE-LAYER SHEETS -->
+      <section class="block" id="sheets-4">
+        <h2>4. 高频单层弹窗 Sheet（全流程严格 `dialog[open] &lt;= 1`）</h2>
+        <p class="sub">所有弹窗复用同一 `20px` 暖纸圆角容器，子步骤通过顶部 `‹ 返回` 弹窗内切换，杜绝弹窗套弹窗。</p>
+        <div class="phones">
+          <!-- 13. PetPickerSheet -->
+          <div class="phone-wrap">
+            <div class="phone-caption"><span>⑬ 百兽图鉴与皮肤弹窗</span><code>PetPickerSheet</code></div>
+            <div class="phone">
+              <div class="sheet-backdrop">
+                <div class="sheet-box">
+                  <div class="sheet-head">
+                    <h3>选择上阵动物</h3>
+                    <span style="font-size: 12px; color: var(--accent-vermilion); font-weight: 700">♥ 历史最高好感 260</span>
+                  </div>
+                  <div class="pill-btn soft" style="width: 100%; justify-content: center; margin-bottom: 8px">🎲 从已解锁伙伴中随机出场</div>
+                  <div class="mini-pets">
+                    <div class="mini-pet on"><img src="sliced/pets/black-cat/stage-3.webp" alt="小黑猫" />小黑猫</div>
+                    <div class="mini-pet"><img src="sliced/pets/yellow-chick/stage-3.webp" alt="小黄鸡" />小黄鸡</div>
+                    <div class="mini-pet"><img src="sliced/pets/white-goose/stage-3.webp" alt="大白鹅" />大白鹅</div>
+                    <div class="mini-pet"><img src="sliced/pets/orange-cat/stage-3.webp" alt="小橘猫" />小橘猫</div>
+                    <div class="mini-pet"><img src="sliced/pets/pixel-bird/stage-3.webp" alt="像素肥啾" />像素肥啾</div>
+                    <div class="mini-pet"><img src="sliced/pets/patch-bear/stage-3.webp" alt="独眼小熊" />独眼小熊</div>
+                    <div class="mini-pet"><img src="sliced/pets/green-parrot/stage-3.webp" alt="小鹦鹉" />小鹦鹉</div>
+                    <div class="mini-pet locked"><img src="sliced/pets/flying-pig/stage-3.webp" alt="飞天小猪" />340 解锁</div>
+                  </div>
+                  <div class="row-between" style="background: var(--surface-card); border: 1px solid var(--ink-line); border-radius: 14px; padding: 8px 10px; margin-bottom: 10px">
+                    <span style="font-size: 12px; font-weight: 600">小黑猫毛色皮肤（3 款）</span>
+                    <div style="display: flex; gap: 4px">
+                      <img src="sliced/pets/black-cat/stage-3.webp" style="width: 26px; height: 26px" alt="纯黑" />
+                      <img src="sliced/pets/black-cat/skin-cow-s3.webp" style="width: 26px; height: 26px" alt="奶牛" />
+                      <img src="sliced/pets/black-cat/skin-siamese-s3.webp" style="width: 26px; height: 26px" alt="暹罗" />
+                    </div>
+                  </div>
+                  <button class="cta-primary" type="button">确定上阵 · 小黑猫</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 14. StudyModeSheet -->
+          <div class="phone-wrap">
+            <div class="phone-caption"><span>⑭ 学霸模式配置主页（≤4 决策）</span><code>StudyModeSheet</code></div>
+            <div class="phone">
+              <div class="sheet-backdrop">
+                <div class="sheet-box">
+                  <div class="sheet-head">
+                    <h3>学霸模式</h3>
+                    <span style="color: var(--ink-secondary)">×</span>
+                  </div>
+                  <div class="card" style="margin-bottom: 10px">
+                    <div class="row-between">
+                      <div>
+                        <strong style="font-size: 14px; display: block">开启学霸模式</strong>
+                        <small style="color: var(--ink-secondary); font-size: 11.5px">专注期间锁定专注页并按模块执行保护</small>
+                      </div>
+                      <span class="switch on"></span>
+                    </div>
+                  </div>
+                  <div class="group-card" style="margin-bottom: 12px">
+                    <div class="group-row"><div><strong>应用限制</strong><small>白名单外拦截 · 已选 4 个应用</small></div><span>已开 ›</span></div>
+                    <div class="group-row"><div><strong>严格模式</strong><small>倒计时不可暂停或提前结束</small></div><span>已关 ›</span></div>
+                    <div class="group-row"><div><strong>通知免打扰</strong><small>专注期暂缓外部通知，结束后释放</small></div><span>已开 ›</span></div>
+                  </div>
+                  <div style="text-align: center; font-size: 12px; color: var(--ink-secondary); margin-bottom: 12px">权限状态、保活向导与使用帮助 ›</div>
+                  <button class="cta-primary" type="button">完成</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 15. White Noise Sheet -->
+          <div class="phone-wrap">
+            <div class="phone-caption"><span>⑮ 5 路离线白噪音面板</span><code>WhiteNoiseSheet</code></div>
+            <div class="phone">
+              <div class="sheet-backdrop">
+                <div class="sheet-box">
+                  <div class="sheet-head">
+                    <h3>离线白噪音</h3>
+                    <span style="color: var(--ink-secondary)">×</span>
+                  </div>
+                  <div class="wn-grid">
+                    <div class="wn-tile"><span style="display: block; font-size: 22px; line-height: 30px">🔇</span>关闭</div>
+                    <div class="wn-tile on"><img src="sliced/icons/white-noise/rain.webp" alt="雨声" />雨声</div>
+                    <div class="wn-tile"><img src="sliced/icons/white-noise/bird.webp" alt="鸟鸣" />鸟鸣</div>
+                    <div class="wn-tile"><img src="sliced/icons/white-noise/stream.webp" alt="溪流" />溪流</div>
+                    <div class="wn-tile"><img src="sliced/icons/white-noise/fire.webp" alt="篝火" />篝火</div>
+                    <div class="wn-tile"><img src="sliced/icons/white-noise/wave.webp" alt="海浪" />海浪</div>
+                  </div>
+                  <div class="card" style="margin-bottom: 12px">
+                    <div class="row-between" style="font-size: 12px; margin-bottom: 6px">
+                      <span>白噪音音量</span><strong class="num">65%</strong>
+                    </div>
+                    <div style="height: 6px; border-radius: 99px; background: var(--surface-soft); overflow: hidden">
+                      <div style="width: 65%; height: 100%; background: var(--ink-primary)"></div>
+                    </div>
+                    <small style="display: block; color: var(--ink-secondary); font-size: 11px; margin-top: 8px">锁屏持续播放 · 拔耳机或蓝牙断连自动静音暂停</small>
+                  </div>
+                  <button class="cta-primary" type="button">完成</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 16. Weekly 4-Color PNG Sheet -->
+          <div class="phone-wrap">
+            <div class="phone-caption"><span>⑯ 一周 24 小时四色打卡图</span><code>WeeklyGridSheet</code></div>
+            <div class="phone">
+              <div class="sheet-backdrop">
+                <div class="sheet-box">
+                  <div class="sheet-head">
+                    <h3>一周分布图</h3>
+                    <span style="color: var(--ink-secondary)">×</span>
+                  </div>
+                  <div class="card" style="margin-bottom: 12px; padding: 12px">
+                    <div class="row-between" style="margin-bottom: 6px">
+                      <strong style="font-size: 12.5px">11 月 23 日–29 日</strong>
+                      <small class="num" style="color: var(--ink-secondary)">共 18 小时 25 分</small>
+                    </div>
+                    <div class="four-grid" id="four-grid"></div>
+                    <div style="display: flex; justify-content: space-between; font-size: 11px; color: var(--ink-secondary)">
+                      <span>■ 专注</span><span style="color: #9e988e">■ 暂停</span><span style="color: #e84d38">■ 提前结束</span><span style="color: #6b7d6e">■ 补录</span>
+                    </div>
+                  </div>
+                  <button class="cta-primary" type="button">保存打卡图 PNG</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SECTION 5: ANDROID NATIVE SCREENS -->
+      <section class="block" id="native-android">
+        <h2>5. Android 原生全屏界面（暖纸启动屏 Splash &amp; 原生防分心遮罩）</h2>
+        <p class="sub">Android 原生层同步使用 `#FAF8F4` 暖纸底、`#1E1D1B` 炭墨字与离线 `Nunito` 数字，彻底消除冷暖视觉断层。</p>
+        <div class="phones">
+          <!-- 17. Splash -->
+          <div class="phone-wrap">
+            <div class="phone-caption"><span>⑰ 单段原生暖纸启动屏</span><code>SplashCoordinator</code></div>
+            <div class="phone">
+              <div class="phone-body" style="justify-content: space-between; align-items: center; text-align: center; padding: 48px 24px">
+                <div></div>
+                <img src="sliced/app-icon/foreground.webp" style="width: 150px; height: 150px; object-fit: contain" alt="开屏小黑猫" />
+                <div>
+                  <strong style="font-size: 18px; letter-spacing: 0.04em; display: block">小猫专注</strong>
+                  <small style="color: var(--ink-secondary); font-size: 12px">专注此刻，陪小猫一起长大</small>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 18. FocusBlockOverlay -->
+          <div class="phone-wrap">
+            <div class="phone-caption"><span>⑱ 原生全屏防分心遮罩（ADR 0004）</span><code>FocusBlockOverlay</code></div>
+            <div class="phone">
+              <div class="phone-body" style="justify-content: space-between; text-align: center">
+                <div style="font-size: 12px; color: var(--ink-secondary)">学霸模式保护中 · 已拦回非白名单应用</div>
+                <div class="focus-hero">
+                  <img src="sliced/states/overlay-cat-stop.webp" style="width: 164px; height: 164px; object-fit: contain" alt="举禁止牌黑猫" />
+                  <div class="clock num" style="font-size: 54px">21:18</div>
+                  <strong style="font-size: 15px">正在专注：微积分真题演练</strong>
+                  <small style="color: var(--ink-secondary); font-size: 12px">先放下分心应用，专心写完这一轮</small>
+                </div>
+                <div style="display: grid; gap: 8px">
+                  <button class="cta-primary" type="button">返回专注页面</button>
+                  <button class="cta-secondary" type="button">打开白名单学习应用（4 个）</button>
+                  <div style="font-size: 12px; color: var(--ink-secondary); padding-top: 4px">遇到问题？紧急拨号与故障恢复 ›</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SECTION 6: OFFICIAL WEB LANDING -->
+      <section class="block" id="web-landing">
+        <h2>6. 官网 Web 下载页（`focus.linma.asia` / `deploy/landing/`）</h2>
+        <p class="sub">桌面端与移动端同步切为暖米白宣纸底 `#FAF8F4` + 新版水墨小黑猫，保持与 App 高度一致的品牌观感。</p>
+        <div class="web-frame">
+          <div class="web-nav">
+            <div class="brand">
+              <img src="sliced/app-icon/app-icon-1024.png" alt="小猫专注" />
+              <span>小猫专注 · Kitten Focus</span>
+            </div>
+            <span style="font-size: 13px; color: var(--ink-secondary)">获取安卓版 ↗</span>
+          </div>
+          <div class="web-hero">
+            <div>
+              <div style="font-size: 13px; color: var(--ink-secondary)">
+                <span style="color: var(--accent-vermilion)">●</span> 免登录 · 离线可用 · Android 7.0+
+              </div>
+              <h1>把时间留给<span>认真生活</span>的自己。</h1>
+              <p style="color: var(--ink-secondary); margin: 0">
+                常驻子待办、12 只水墨百兽陪伴、一周农场草坡、三档防分心与 365 天年度热力图，安静地装进同一个 App 里。
+              </p>
+              <span class="web-dl">↓ 下载安卓版（约 6.5 MB）</span>
+            </div>
+            <div class="web-preview-box">
+              <img src="sliced/pets/black-cat/stage-3.webp" style="width: 124px; height: 124px" alt="小黑猫" />
+              <div style="text-align: center">
+                <div class="num" style="font-size: 44px; font-weight: 900; line-height: 1">25:00</div>
+                <div style="font-size: 12px; color: var(--ink-secondary); margin-top: 6px">专注此刻，陪小猫一起长大</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SECTION 7: TOKENS & ASSETS -->
+      <section class="block" id="tokens-assets">
+        <h2>7. Design Tokens 色卡与 51 枚切图资产总览</h2>
+        <p class="sub">完整映射见 <code>design-tokens.md</code> 与 <code>asset-inventory.md</code>；透明抠图棋盘格 QA 见 <code>qa/qa-pets-sheet.png</code> 与 <code>qa/qa-states-icons-sheet.png</code>。</p>
+        <div class="swatches" style="margin-bottom: 20px">
+          <div class="swatch"><div class="chip" style="background: #faf8f4"></div><div class="meta"><code>--bg-paper</code>#FAF8F4 主暖纸底</div></div>
+          <div class="swatch"><div class="chip" style="background: #f3efe8"></div><div class="meta"><code>--bg-paper-deep</code>#F3EFE8 二级卡片页底</div></div>
+          <div class="swatch"><div class="chip" style="background: #ffffff"></div><div class="meta"><code>--surface-card</code>#FFFFFF 纯白纸片卡</div></div>
+          <div class="swatch"><div class="chip" style="background: #efece5"></div><div class="meta"><code>--surface-soft</code>#EFECE5 次级控件/输入</div></div>
+          <div class="swatch"><div class="chip" style="background: #1e1d1b"></div><div class="meta"><code>--ink-primary</code>#1E1D1B 炭墨主色</div></div>
+          <div class="swatch"><div class="chip" style="background: #6e6a63"></div><div class="meta"><code>--ink-secondary</code>#6E6A63 次级墨色</div></div>
+          <div class="swatch"><div class="chip" style="background: #e84d38"></div><div class="meta"><code>--accent-vermilion</code>#E84D38 克制朱红</div></div>
+          <div class="swatch"><div class="chip" style="background: #c13a25"></div><div class="meta"><code>--accent-crimson</code>#C13A25 警示字 AA</div></div>
+        </div>
+        <div class="gallery">
+          <div class="tile"><img src="sliced/pets/black-cat/stage-3.webp" alt="小黑猫" /><span>1. 小黑猫</span></div>
+          <div class="tile"><img src="sliced/pets/yellow-chick/stage-3.webp" alt="小黄鸡" /><span>2. 小黄鸡</span></div>
+          <div class="tile"><img src="sliced/pets/white-goose/stage-3.webp" alt="大白鹅" /><span>3. 大白鹅</span></div>
+          <div class="tile"><img src="sliced/pets/orange-cat/stage-3.webp" alt="小橘猫" /><span>4. 小橘猫</span></div>
+          <div class="tile"><img src="sliced/pets/pixel-bird/stage-3.webp" alt="像素肥啾" /><span>5. 像素肥啾</span></div>
+          <div class="tile"><img src="sliced/pets/patch-bear/stage-3.webp" alt="独眼小熊" /><span>6. 独眼小熊</span></div>
+          <div class="tile"><img src="sliced/pets/green-parrot/stage-3.webp" alt="小太阳鹦鹉" /><span>7. 小太阳鹦鹉</span></div>
+          <div class="tile"><img src="sliced/pets/flying-pig/stage-3.webp" alt="飞天小猪" /><span>8. 飞天小猪</span></div>
+          <div class="tile"><img src="sliced/pets/balloon-dog/stage-3.webp" alt="气球小狗" /><span>9. 气球小狗</span></div>
+          <div class="tile"><img src="sliced/pets/light-deer/stage-3.webp" alt="彩灯小鹿" /><span>10. 彩灯小鹿</span></div>
+          <div class="tile"><img src="sliced/pets/angel-cat/stage-3.webp" alt="天使黑猫" /><span>11. 天使黑猫</span></div>
+          <div class="tile"><img src="sliced/pets/black-dragon/stage-3.webp" alt="小黑龙" /><span>12. 小黑龙</span></div>
+          <div class="tile"><img src="sliced/pets/black-cat/skin-cow-s3.webp" alt="奶牛猫" /><span>皮肤·奶牛猫</span></div>
+          <div class="tile"><img src="sliced/pets/black-cat/skin-siamese-s3.webp" alt="暹罗猫" /><span>皮肤·暹罗猫</span></div>
+          <div class="tile"><img src="sliced/pets/yellow-chick/skin-chestnut-s3.webp" alt="栗子棕" /><span>皮肤·栗子棕</span></div>
+          <div class="tile"><img src="sliced/pets/yellow-chick/skin-snow-s3.webp" alt="雪团白" /><span>皮肤·雪团白</span></div>
+          <div class="tile"><img src="sliced/states/empty-notebook.webp" alt="空状态" /><span>空状态插画</span></div>
+          <div class="tile"><img src="sliced/icons/white-noise/rain.webp" alt="雨声" /><span>雨声</span></div>
+          <div class="tile"><img src="sliced/icons/white-noise/bird.webp" alt="鸟鸣" /><span>鸟鸣</span></div>
+          <div class="tile"><img src="sliced/icons/white-noise/stream.webp" alt="溪流" /><span>溪流</span></div>
+          <div class="tile"><img src="sliced/icons/white-noise/fire.webp" alt="篝火" /><span>篝火</span></div>
+          <div class="tile"><img src="sliced/icons/white-noise/wave.webp" alt="海浪" /><span>海浪</span></div>
+        </div>
+      </section>
+    </main>
+
+    <script>
+      // 1. Calendar subview switcher (Timeline / Schedule / Timetable)
+      const calTitles = { timeline: '时间轴', schedule: '日程', timetable: '课表' }
+      document.querySelectorAll('#cal-seg button').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const tab = btn.dataset.tab
+          document.querySelectorAll('#cal-seg button').forEach((b) => b.classList.toggle('on', b === btn))
+          document.getElementById('cal-heading').textContent = calTitles[tab]
+          ;['timeline', 'schedule', 'timetable'].forEach((k) => {
+            document.getElementById('cal-view-' + k).hidden = k !== tab
+          })
+        })
+      })
+
+      // 2. Farm pet click interaction
+      document.querySelectorAll('.farm-pet').forEach((el) => {
+        el.addEventListener('click', () => {
+          document.getElementById('farm-card-title').textContent = el.dataset.title
+          document.getElementById('farm-card-meta').textContent = el.dataset.meta
+        })
+      })
+
+      // 3. Running focus pet normal <-> strict supervisor toggle
+      let isStrictCat = false
+      document.getElementById('toggle-strict-cat').addEventListener('click', (e) => {
+        isStrictCat = !isStrictCat
+        document.getElementById('running-pet-img').src = isStrictCat
+          ? 'sliced/pets/black-cat/state-strict.webp'
+          : 'sliced/pets/black-cat/stage-2.webp'
+        document.getElementById('running-stage-label').textContent = isStrictCat
+          ? '学霸监工态 · 专注勿分心'
+          : '阶段 2 · 短尾奶猫成长中'
+        e.target.textContent = isStrictCat ? '切回成长态' : '切监工态'
+      })
+
+      // 4. 365 heatmap swatch
+      const hm = document.getElementById('hm')
+      const levels = ['', '', 'l1', 'l2', 'l1', 'l3', 'l4', 'l2', 'l1', 'l3']
+      for (let i = 0; i < 110; i++) {
+        const cell = document.createElement('div')
+        cell.className = 'hm ' + (i < 35 ? '' : levels[(i * 7 + 3) % levels.length])
+        hm.appendChild(cell)
+      }
+
+      // 5. Weekly 24h 4-color matrix sample
+      const fg = document.getElementById('four-grid')
+      const days = ['', '一', '二', '三', '四', '五', '六', '日']
+      days.forEach((d) => {
+        const s = document.createElement('div')
+        s.style.textAlign = 'center'
+        s.style.color = 'var(--ink-secondary)'
+        s.textContent = d
+        fg.appendChild(s)
+      })
+      const hours = ['08', '10', '12', '14', '16', '18', '20', '22']
+      const pat = ['focus', 'focus', '', 'early', 'focus', 'manual', 'pause', 'focus', '', 'focus', '']
+      hours.forEach((hr, r) => {
+        const lbl = document.createElement('div')
+        lbl.className = 'num'
+        lbl.style.color = 'var(--ink-secondary)'
+        lbl.textContent = hr
+        fg.appendChild(lbl)
+        for (let c = 0; c < 7; c++) {
+          const cell = document.createElement('div')
+          cell.className = 'fc ' + pat[(r * 5 + c * 3) % pat.length]
+          fg.appendChild(cell)
+        }
+      })
+    </script>
+  </body>
+</html>
