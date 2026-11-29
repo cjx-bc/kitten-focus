@@ -629,18 +629,17 @@ async function saveCheckinPng() {
   width: 48px;
   height: 48px;
   padding: 0;
+  border: 1.5px solid transparent;
   border-radius: 50%;
   display: grid;
   place-items: center;
   transform: translate(-50%, -50%);
-  transition: background-color 150ms ease, box-shadow 150ms ease;
+  transition: background-color 150ms ease, border-color 150ms ease;
 }
 
 .farm-animal-btn.selected {
   background: rgba(255, 255, 255, 0.85);
-  box-shadow:
-    0 0 0 1.5px var(--ink),
-    0 4px 12px rgba(30, 29, 27, 0.12);
+  border-color: var(--ink);
 }
 
 .farm-pet-wrap {

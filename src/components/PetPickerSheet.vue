@@ -428,12 +428,11 @@ async function chooseSkin(skinId: string) {
   justify-content: center;
   gap: 5px;
   text-align: center;
-  transition: background-color 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
+  transition: background-color 150ms ease, border-color 150ms ease;
 }
 .pet-roster-card.active {
   border-color: var(--ink-primary);
   background: var(--surface-card);
-  box-shadow: 0 4px 12px rgba(30, 29, 27, 0.08);
 }
 .pet-roster-card.locked:not(.busy) {
   opacity: 1;
@@ -553,12 +552,11 @@ async function chooseSkin(skinId: string) {
   justify-content: space-between;
   gap: 12px;
   text-align: left;
-  transition: background-color 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
+  transition: background-color 150ms ease, border-color 150ms ease;
 }
 .skin-option-card.active {
   border-color: var(--ink-primary);
   background: var(--surface-card);
-  box-shadow: 0 4px 12px rgba(30, 29, 27, 0.08);
 }
 .skin-option-card.locked:not(.busy) {
   opacity: 1;

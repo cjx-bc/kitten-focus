@@ -771,7 +771,7 @@ function coursePosition(o: Occurrence) {
     gridRow: `${row + 2} / span ${Math.max(1, end - row)}`,
     background: o.color + '16',
     border: `1px solid ${o.color}33`,
-    color: '#222',
+    color: 'var(--ink)',
   }
 }
 </script>

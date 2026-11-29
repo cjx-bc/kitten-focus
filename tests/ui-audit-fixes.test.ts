@@ -355,7 +355,7 @@ describe('UI audit fixes', () => {
     expect(afterLast.background).toBe('#ffee0016')
     expect(afterLast.border).toBe('1px solid #ffee0033')
     expect((afterLast as Record<string, unknown>).borderLeft).toBeUndefined()
-    expect(afterLast.color).toBe('#222')
+    expect(afterLast.color).toBe('var(--ink)')
 
     const spanningPastEnd = state.coursePosition({ ...occ, kind: 'course', start: '2026-11-17T19:00', end: '2026-11-17T23:00', color: '#ef4e36' })
     expect(spanningPastEnd.gridRow).toBe('10 / span 2')

@@ -27,6 +27,8 @@
     <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
         <item name="windowSplashScreenBackground">#FAF8F4</item>
         <item name="windowSplashScreenAnimatedIcon">@drawable/cat_splash_head</item>
+        <item name="android:statusBarColor">#FAF8F4</item>
+        <item name="android:windowLightStatusBar">true</item>
         <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>
     </style>
 </resources>

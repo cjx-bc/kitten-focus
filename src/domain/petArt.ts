@@ -3,7 +3,6 @@ import type { AnimalId } from './model'
 import angelCatStage3 from '../assets/ink/pets/angel-cat/stage-3.webp'
 import balloonDogStage1 from '../assets/ink/pets/balloon-dog/stage-1.webp'
 import balloonDogStage3 from '../assets/ink/pets/balloon-dog/stage-3.webp'
-import blackCatCatalogS3 from '../assets/ink/pets/black-cat/catalog-s3.webp'
 import blackCatSkinCowS3 from '../assets/ink/pets/black-cat/skin-cow-s3.webp'
 import blackCatSkinSiameseS3 from '../assets/ink/pets/black-cat/skin-siamese-s3.webp'
 import blackCatStage1 from '../assets/ink/pets/black-cat/stage-1.webp'
@@ -68,8 +67,6 @@ export const STATE_ART = {
   emptyNotebook,
   ghostFail: commonGhostFail,
 } as const
-
-export const BLACK_CAT_CATALOG_ART = blackCatCatalogS3
 
 const STAGE_2_TRANSITION_SCALE = 0.78
 
