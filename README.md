@@ -61,7 +61,7 @@
 
 于是就有了 **小猫专注**。
 
-从第一版只能离线计时、排课表的小工具开始，一路迭代到现在的 **`v0.3.1`**，我们始终守着一件很简单的事：**不打扰、不卖焦虑、不用登录、打开就能立刻投入眼前这一件事，然后把你认真过的每一段时光，都真真切切留下来。**
+从第一版只能离线计时、排课表的小工具开始，一路迭代到现在的 **`v0.3.2`**，我们始终守着一件很简单的事：**不打扰、不卖焦虑、不用登录、打开就能立刻投入眼前这一件事，然后把你认真过的每一段时光，都真真切切留下来。**
 
 ```mermaid
 flowchart LR
@@ -150,13 +150,13 @@ flowchart LR
 | 渠道 | 地址 | 说明 |
 | --- | --- | --- |
 | 🌐 **官网下载页（推荐）** | [**https://focus.linma.asia/**](https://focus.linma.asia/) | 免登录，默认提供免费代理候选线路，同时保留自有服务器和 GitHub 原站备用下载 |
-| 🏷️ **GitHub Releases** | [**v0.3.1 正式发布页**](https://github.com/cjx-bc/kitten-focus/releases/tag/v0.3.1) · [查看全部历史版本](https://github.com/cjx-bc/kitten-focus/releases) | 正式 APK 与源码归档都在公开仓库中 |
-| 📋 **版本信息** | **`v0.3.1`**（`versionCode 26`）· 约 `6.0 MB` | 支持 **Android 7.0 及以上（API 24–36）** · 包名 `com.xiaomao.focus` |
+| 🏷️ **GitHub Releases** | [**v0.3.2 正式发布页**](https://github.com/cjx-bc/kitten-focus/releases/tag/v0.3.2) · [查看全部历史版本](https://github.com/cjx-bc/kitten-focus/releases) | 正式 APK 与源码归档都在公开仓库中 |
+| 📋 **版本信息** | **`v0.3.2`**（`versionCode 27`）· 约 `6.6 MB` | 支持 **Android 7.0 及以上（API 24–36）** · 包名 `com.xiaomao.focus` |
 
 > [!TIP]
-> **🎉 v0.3.1 最新更新重点**  
-> 在 `v0.3.0` 全新专注陪伴、12 只百兽、一周农场、时间轴/四色图、365 热力图、离线白噪音与三档防分心基础上，重点修复了导出 PNG/备份闪退、白噪音音频焦点循环、Android 16 开机前台服务与通知延迟、专注覆盖层排版及手动补录统计口径等问题。  
-> 完整变更见：[📄 v0.3.1 发布说明](releases/release-0.3.1.md) · [📄 v0.3.0 发布说明](releases/release-0.3.0.md)
+> **🎉 v0.3.2 最新更新重点**  
+> 全面升级至 **暖纸墨绘风（Warm Ink Notebook）**：暖米白宣纸与纯白纸片卡分层、5 栏手绘导航图标、专注待机首屏左右均衡顶栏与刻度滑尺、12 只百兽与 5 路白噪音统一透明 WebP 水墨手绘、一周农场 3:4 全幅暖纸草坡舞台与高清周打卡 PNG 导出、统计分布图与 365 热力图墨灰朱红收口，以及 Android 桌面图标/启动屏/原生遮罩同步暖纸化（下方界面截图仍为 `v0.3.1` 实机图，待后续刷新）。  
+> 完整变更见：[📄 v0.3.2 发布说明](releases/release-0.3.2.md) · [📄 v0.3.1 发布说明](releases/release-0.3.1.md) · [📄 v0.3.0 发布说明](releases/release-0.3.0.md)
 
 ### 🔄 升级与数据安心说明
 
@@ -329,7 +329,7 @@ flowchart TB
 | 🔌 **跨端桥接** | Capacitor `8.6` | Android 打包与前端/原生双向插件通信 |
 | ☕ **安卓原生层** | Java `21` · Android SDK `36`（`minSdk 24`）· Gradle `8.14.7` | 计时互斥引擎、三档防分心、白噪音、SAF 导出与应用更新 |
 | 🗄️ **本地存储** | SQLite（Android）/ IndexedDB（Web 预览） | 两端数据相互独立；云端 Java / Spring Boot / MySQL 预留给后续同步阶段 |
-| ✅ **自动化测试** | Vitest `5.1` · Android JUnit · Android 仪器测试 | 36 套宿主单测 + 6 套 UX E2E + 17 套 Android JVM 单测 + 29 套仪器测试 |
+| ✅ **自动化测试** | Vitest `5.1` · Android JUnit · Android 仪器测试 | 38 套宿主单测 + 6 套 UX E2E + 17 套 Android JVM 单测 + 29 套仪器测试 |
 
 ### 🛠️ 快速运行与编译 APK
 
@@ -377,11 +377,10 @@ cd android
 - 首次使用 `android:dev-install` 前，请在手机「设置 → 系统设置（或其他设置）→ 开发者选项」中打开 **USB 调试**，并滑到底部打开 **「禁止权限监控」**（否则系统会拦截 `WRITE_SECURE_SETTINGS` 等 ADB 授权）。
 - 多设备同时连接时，可通过 `--serial <序列号>` 或 `$env:ANDROID_SERIAL` 指定目标设备；Windows PowerShell 若拦截 `npm.ps1` 请使用 `npm.cmd` / `npx.cmd`。
 
-#### v0.3.1 实测覆盖与诚实边界
-- ✅ **36 个宿主测试文件 / 270 项单元测试**通过；**6 个 E2E 文件 / 38 项浏览器与 UX 门禁检查**通过。
-- ✅ **17 个 Android JVM 测试文件 / 82 项单元测试**通过；仪器测试编译及 APK 签名/哈希校验通过。
-- ✅ **Android 16（API 36）模拟器专项验证**通过（SAF 导出、白噪音面板与前台服务升级、即时通知与 10 秒内撤回、365 热力图与锁竞争检查），以及此前版本在 OPPO Find X7 Ultra 上的实机覆盖升级验证。
-- ⚠️ 跨品牌物理真机的长时间锁屏、真实重启、省电策略矩阵与自动化全量真机仪器回归仍在持续补充，详情见 [v0.3.1 发布说明](releases/release-0.3.1.md) 与 [历史验证记录](docs/verification.md)。
+#### v0.3.2 实测覆盖与诚实边界
+- ✅ **38 个宿主测试文件 / 292 项单元测试**通过；**6 个 E2E 文件 / 39 项浏览器与 UX 门禁检查**通过（含 `360×800` / `390×844` / `412×915` 三视口暖纸色板与 Input Scheme A）。
+- ✅ **17 个 Android JVM 测试文件 / 83 项单元测试**通过；仪器测试编译及 APK 签名/哈希校验通过（`6,892,866` 字节，41 枚 WebP）。
+- ⚠️ 本次发版未运行模拟器回归、物理真机覆盖升级测试或自动化真机仪器回归；跨品牌物理真机及历史验证见 [v0.3.2 发布说明](releases/release-0.3.2.md)、[v0.3.1 发布说明](releases/release-0.3.1.md) 与 [历史验证记录](docs/verification.md)。
 
 </details>
 
