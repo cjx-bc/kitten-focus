@@ -13,6 +13,8 @@ import { waitForDialogClose } from '../components/sheetClose'
 import StudyModeSheet from '../components/StudyModeSheet.vue'
 import AppWhitelistEditor from '../components/AppWhitelistEditor.vue'
 import { protectionDriver } from '../platform/bridge'
+import studyShieldIcon from '../assets/ink/icons/feature/study-shield.webp'
+import emptyNotebookArt from '../assets/ink/states/empty-notebook.webp'
 import { studyCapsuleDisplay } from '../domain/protectionDisplay'
 import {
   classifyStartError,
@@ -482,7 +484,14 @@ function toggleTheme(theme: Theme) {
           :disabled="busy"
           @click="openStudyFromCapsule"
         >
-          <Icon name="shield" :size="15" class="study-shield" />
+          <img
+            :src="studyShieldIcon"
+            alt=""
+            aria-hidden="true"
+            width="16"
+            height="16"
+            class="study-shield"
+          />
           <span class="study-label">{{ studyCapsule.text }}</span>
           <Icon name="right" :size="14" class="study-chevron" />
         </button>
@@ -642,7 +651,14 @@ function toggleTheme(theme: Theme) {
       </div>
     </section>
     <div v-if="!app.themes.length" class="empty task-empty">
-      <div class="empty-mark"><Icon name="tasks" :size="31" /></div>
+      <img
+        :src="emptyNotebookArt"
+        alt=""
+        aria-hidden="true"
+        width="112"
+        height="112"
+        class="empty-notebook-art"
+      />
       <h2>现在就开始专注</h2>
       <p>不用先分类，点一下就能计时。</p>
       <div class="empty-actions">
@@ -1037,7 +1053,9 @@ function toggleTheme(theme: Theme) {
 </template>
 <style scoped>
 .tasks-page {
-  min-height: calc(100dvh - var(--nav-height) - env(safe-area-inset-bottom));
+  min-height: 100dvh;
+  background: var(--bg-paper-deep);
+  padding-bottom: 32px;
   display: flex;
   flex-direction: column;
 }
@@ -1063,6 +1081,10 @@ function toggleTheme(theme: Theme) {
 .page-header .actions {
   flex-shrink: 0;
 }
+.page-header .actions .icon-button.soft {
+  background: var(--surface-card);
+  border: 1px solid var(--line);
+}
 .study-capsule {
   display: inline-flex;
   align-items: center;
@@ -1074,7 +1096,7 @@ function toggleTheme(theme: Theme) {
   padding: 0 12px 0 14px;
   border-radius: 100px;
   border: 1px solid var(--line);
-  background: var(--surface);
+  background: var(--surface-card);
   color: var(--muted-surface);
   font-size: 12px;
   font-weight: 600;
@@ -1082,19 +1104,28 @@ function toggleTheme(theme: Theme) {
 .study-capsule[data-tone='enabled'] {
   background: var(--ink);
   border-color: var(--ink);
-  color: var(--white);
+  color: var(--surface-card);
 }
 .study-capsule[data-tone='warning'] {
-  background: #fff1ef;
-  border-color: rgba(193, 58, 37, 0.22);
-  color: #c13a25;
+  background: #fdf1ee;
+  border-color: var(--accent-vermilion-line);
+  color: var(--accent-crimson);
 }
 .study-shield,
 .study-chevron {
   flex-shrink: 0;
 }
+.study-shield {
+  width: 16px;
+  height: 16px;
+  object-fit: contain;
+}
 .study-capsule[data-tone='enabled'] .study-shield {
-  color: var(--accent);
+  width: 20px;
+  height: 20px;
+  padding: 2px;
+  border-radius: 50%;
+  background: var(--bg-paper);
 }
 .study-chevron {
   opacity: 0.72;
@@ -1234,10 +1265,12 @@ function toggleTheme(theme: Theme) {
   align-items: stretch;
   min-height: 64px;
   border-radius: var(--radius);
-  background: var(--surface);
+  background: var(--surface-card);
+  border: 1px solid var(--line);
 }
 .task-card.current {
-  background: #fff4f1;
+  background: #fdf1ee;
+  border-color: var(--accent-vermilion-line);
 }
 .task-main {
   display: flex;
@@ -1271,7 +1304,7 @@ function toggleTheme(theme: Theme) {
   overflow-wrap: anywhere;
 }
 .task-text .ongoing-label {
-  color: #c13a25;
+  color: var(--accent-crimson);
   font-weight: 500;
 }
 .start-icon {
@@ -1281,15 +1314,15 @@ function toggleTheme(theme: Theme) {
   height: 32px;
   flex-shrink: 0;
   border-radius: 50%;
-  color: white;
+  color: var(--surface-card);
   background: var(--ink);
 }
 .start-icon.blocked {
-  background: #d8d8de;
-  color: white;
+  background: #cfc9be;
+  color: var(--surface-card);
 }
 .start-icon.current {
-  background: #fde7e1;
+  background: rgba(232, 77, 56, 0.14);
 }
 .start-icon svg {
   fill: currentColor;
@@ -1310,15 +1343,15 @@ function toggleTheme(theme: Theme) {
 .theme-title:active,
 .theme-actions .icon-button:active {
   opacity: 1;
-  background: var(--surface);
+  background: rgba(30, 29, 27, 0.06);
 }
 .task-main:active:not(:disabled),
 .task-more:active {
   opacity: 1;
-  background: var(--line);
+  background: var(--surface);
 }
 .task-card.current .task-main:active:not(:disabled) {
-  background: #fde7e1;
+  background: rgba(232, 77, 56, 0.12);
 }
 .add-first {
   min-height: 52px;
@@ -1328,7 +1361,8 @@ function toggleTheme(theme: Theme) {
   gap: 7px;
   color: var(--muted-surface);
   font-size: 13px;
-  border: 1px dashed #ddd;
+  background: rgba(255, 255, 255, 0.65);
+  border: 1px dashed rgba(30, 29, 27, 0.2);
   border-radius: var(--radius);
   width: 100%;
 }
@@ -1336,6 +1370,11 @@ function toggleTheme(theme: Theme) {
   margin-block: auto;
   padding-top: clamp(16px, 4dvh, 36px);
   padding-bottom: clamp(16px, 4dvh, 36px);
+}
+.empty-notebook-art {
+  width: 112px;
+  height: 112px;
+  object-fit: contain;
 }
 .empty-actions {
   width: 100%;
@@ -1352,7 +1391,8 @@ function toggleTheme(theme: Theme) {
   align-items: center;
   justify-content: space-between;
   padding: 12px 16px;
-  background: #fff4f1;
+  background: var(--surface-card);
+  border: 1px solid var(--accent-vermilion-line);
   border-radius: var(--radius);
   margin-bottom: 14px;
   text-align: left;
@@ -1424,7 +1464,7 @@ function toggleTheme(theme: Theme) {
   padding: 4px 14px 14px;
 }
 .more-settings-body textarea {
-  background: var(--white);
+  background: var(--surface-card);
 }
 .collapse-row {
   width: 100%;
@@ -1489,7 +1529,7 @@ function toggleTheme(theme: Theme) {
   width: 32px;
   height: 32px;
   border-radius: 50%;
-  border: 3px solid var(--white);
+  border: 3px solid var(--surface-card);
   box-shadow: 0 0 0 1px var(--line);
 }
 .color-swatch.active .color-swatch-dot {
@@ -1506,8 +1546,8 @@ function toggleTheme(theme: Theme) {
   opacity: 0.5;
 }
 .delete-warning {
-  background: #fff1ef;
-  color: #a32a19;
+  background: var(--accent-vermilion-soft);
+  color: var(--accent-crimson);
   padding: 12px;
   border-radius: var(--radius);
   font-size: 13px;

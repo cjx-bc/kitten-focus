@@ -652,8 +652,21 @@ describe('Student Focus Flow & Core Task Navigation (UF1, UF2, UF3, UF4)', () =>
 
     await p.clickByRoleOrText({ text: '奶牛黑白斑', withinOpenDialog: true })
     await p.waitFor(() =>
-      document.querySelector('dialog[open] svg[data-animal-id="black-cat"]')?.getAttribute('data-skin-id') === 'cow',
+      document.querySelector('dialog[open] [data-animal-id="black-cat"]')?.getAttribute('data-skin-id') === 'cow',
     )
+    const skinImgCheck = await p.evaluate(() => {
+      const el = document.querySelector('dialog[open] [data-animal-id="black-cat"]') as HTMLImageElement | null
+      return el
+        ? {
+            tag: el.tagName,
+            variant: el.getAttribute('data-art-variant'),
+            complete: el.complete,
+            naturalWidth: el.naturalWidth,
+          }
+        : null
+    })
+    expect(skinImgCheck).toMatchObject({ tag: 'IMG', variant: 'skin-cow', complete: true })
+    expect(skinImgCheck?.naturalWidth).toBeGreaterThan(0)
 
     // Go back to roster via header back button, select balloon-dog, close picker
     await p.clickByRoleOrText({ name: '返回伙伴图鉴', withinOpenDialog: true })
@@ -668,7 +681,7 @@ describe('Student Focus Flow & Core Task Navigation (UF1, UF2, UF3, UF4)', () =>
     await p.clickByRoleOrText({ text: '开始专注' })
     await p.waitFor(() => (document.body.innerText ?? '').includes('专注进行中'))
     expect(
-      await p.evaluate(() => document.querySelector('svg[data-animal-id]')?.getAttribute('data-animal-id')),
+      await p.evaluate(() => document.querySelector('[data-animal-id]')?.getAttribute('data-animal-id')),
     ).toBe('balloon-dog')
 
     await p.evaluate(() => {

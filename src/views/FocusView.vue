@@ -6,6 +6,7 @@ import type { FocusItem, Mode, WhiteNoiseId } from '../domain/model'
 import { timer, duration } from '../domain/dates'
 import { REGRET_WINDOW_MS } from '../domain/focus'
 import { getAnimalMeta } from '../domain/pet'
+import { STATE_ART } from '../domain/petArt'
 import { resolveRestDurationMs } from '../domain/rest'
 import { studyCapsuleDisplay } from '../domain/protectionDisplay'
 import { isStudySessionLocked } from '../navigation/mainEntry'
@@ -18,6 +19,13 @@ import {
   syncWhiteNoisePlayback,
 } from '../platform/whiteNoise'
 import type { ProtectionStatus } from '../domain/model'
+import affectionHeartIcon from '../assets/ink/icons/feature/affection-heart.webp'
+import studyShieldIcon from '../assets/ink/icons/feature/study-shield.webp'
+import wnBirdIcon from '../assets/ink/icons/white-noise/bird.webp'
+import wnFireIcon from '../assets/ink/icons/white-noise/fire.webp'
+import wnRainIcon from '../assets/ink/icons/white-noise/rain.webp'
+import wnStreamIcon from '../assets/ink/icons/white-noise/stream.webp'
+import wnWaveIcon from '../assets/ink/icons/white-noise/wave.webp'
 import Icon from '../components/Icon.vue'
 import PetGraphic from '../components/PetGraphic.vue'
 import PetPickerSheet from '../components/PetPickerSheet.vue'
@@ -40,6 +48,13 @@ const PET_BUBBLES = ['今天也要加油！', '喵～陪你专注', '稳住节�
 const INTERRUPT_CHIPS = ['回消息', '刷视频', '临时有事', '走神了'] as const
 const QUICK_MINUTES = [15, 25, 45, 60] as const
 const DRAG_STEP_PX = 18
+const WHITE_NOISE_ICONS: Partial<Record<WhiteNoiseId, string>> = {
+  rain: wnRainIcon,
+  birds: wnBirdIcon,
+  stream: wnStreamIcon,
+  fire: wnFireIcon,
+  waves: wnWaveIcon,
+}
 
 const app = useApp(),
   router = useRouter(),
@@ -209,6 +224,9 @@ const session = computed(() => app.focus.session),
       : app.focus.elapsedMs,
   ),
   reducedMotionPref = computed(() => app.data.preferences.animation === 'off'),
+  rulerShiftPx = computed(() =>
+    standbyMode.value === 'stopwatch' ? 24 : -Math.round((standbyMinutes.value - 25) * 0.6),
+  ),
   runningPetStage = computed<1 | 2 | 3>(() => {
     const s = session.value
     if (!s) return 1
@@ -841,7 +859,7 @@ async function rest() {
 </script>
 
 <template>
-  <div class="focus-page" :class="{ standby: !session && !result }">
+  <div class="focus-page" :class="{ standby: !session && !result, 'reduced-motion': reducedMotionPref }">
     <!-- Running / Paused Header -->
     <header v-if="session" class="focus-header">
       <button
@@ -858,7 +876,7 @@ async function rest() {
       <div class="header-tools" data-decision-group>
         <button
           type="button"
-          class="icon-button soft white-noise-trigger"
+          class="icon-button white-noise-trigger"
           :class="{ active: whiteNoiseTrack !== 'off' }"
           aria-label="白噪音"
           aria-haspopup="dialog"
@@ -866,6 +884,7 @@ async function rest() {
           @click="openFocusSheet('whiteNoise')"
         >
           <Icon name="music" :size="20" />
+          <span v-if="whiteNoiseTrack !== 'off'" class="header-tool-dot" aria-hidden="true" />
         </button>
         <button
           type="button"
@@ -895,21 +914,27 @@ async function rest() {
       <div class="header-tools" data-decision-group>
         <button
           type="button"
-          class="study-capsule"
+          class="icon-button study-capsule"
           :data-tone="studyCapsule.tone"
-          :aria-label="studyCapsuleAriaLabel"
+          :aria-label="`${studyCapsule.text}，${studyCapsuleAriaLabel}`"
           aria-haspopup="dialog"
           :aria-expanded="studyOpen"
           :disabled="busy"
           @click="openStudyFromCapsule"
         >
-          <Icon name="shield" :size="15" class="study-shield" />
-          <span class="study-label">{{ studyCapsule.text }}</span>
-          <Icon name="right" :size="14" class="study-chevron" />
+          <img
+            :src="studyShieldIcon"
+            alt=""
+            aria-hidden="true"
+            width="22"
+            height="22"
+            class="study-shield"
+          />
+          <span v-if="studyCapsule.tone !== 'off'" class="header-tool-dot" aria-hidden="true" />
         </button>
         <button
           type="button"
-          class="icon-button soft white-noise-trigger"
+          class="icon-button white-noise-trigger"
           :class="{ active: whiteNoiseTrack !== 'off' }"
           aria-label="白噪音"
           aria-haspopup="dialog"
@@ -917,6 +942,7 @@ async function rest() {
           @click="openFocusSheet('whiteNoise')"
         >
           <Icon name="music" :size="20" />
+          <span v-if="whiteNoiseTrack !== 'off'" class="header-tool-dot" aria-hidden="true" />
         </button>
       </div>
     </header>
@@ -929,6 +955,7 @@ async function rest() {
           :skin-id="session.skinId ?? 'default'"
           :stage="runningPetStage"
           :size="116"
+          :strict-mode="Boolean(studyLocked || strict)"
           :reduced-motion="reducedMotionPref"
         />
         <div class="focus-mode">
@@ -1030,34 +1057,60 @@ async function rest() {
     <!-- Settlement Screen -->
     <template v-else-if="result">
       <div class="focus-result">
-        <PetGraphic
-          :animal-id="result.animalId ?? 'black-cat'"
-          :skin-id="result.skinId ?? 'default'"
-          :stage="result.status === 'completed' ? 3 : result.status === 'early' ? 'failed' : 'standby'"
-          :size="116"
-          :reduced-motion="reducedMotionPref"
-        />
-        <h1>
-          {{
-            result.status === 'completed'
-              ? '本次专注正常结束'
-              : result.status === 'early'
-                ? resultAnimalMeta.failTitle
-                : '专注已中断'
-          }}
-        </h1>
-        <p v-if="result.status === 'early' && result.failReason === 'left_app'" class="muted">
-          离开专注太久，没能救回来
-        </p>
-        <p class="muted">{{ result.title }}</p>
-        <div class="result-duration number">{{ duration(result.durationMs) }}</div>
-        <p class="muted">实际专注时长</p>
-        <p v-if="result.status === 'completed' && resultEffect && resultEffect.litter > 0" class="result-pet-reward">
-          好感 +{{ resultEffect.affectionDelta }} · 农场 +{{ resultEffect.litter }} 只
-        </p>
-        <p v-else-if="result.status === 'early'" class="result-pet-penalty">
-          好感 -5
-        </p>
+        <div v-if="result.status === 'early'" class="early-fail-card" data-ux-card>
+          <img
+            v-if="(result.animalId ?? 'black-cat') === 'black-cat'"
+            :src="STATE_ART.failMelt"
+            alt="小黑猫融化成墨汁（翻车）"
+            width="142"
+            height="142"
+            class="fail-melt-art"
+            draggable="false"
+            data-animal-id="black-cat"
+            data-art-variant="fail-melt"
+          />
+          <PetGraphic
+            v-else
+            :animal-id="result.animalId ?? 'black-cat'"
+            :skin-id="result.skinId ?? 'default'"
+            stage="failed"
+            :size="124"
+            :reduced-motion="reducedMotionPref"
+          />
+          <h1>{{ resultAnimalMeta.failTitle }}</h1>
+          <p v-if="result.failReason === 'left_app'" class="early-fail-reason">
+            离开专注太久，没能救回来
+          </p>
+          <p class="early-fail-title">{{ result.title }}</p>
+          <div class="result-duration number">{{ duration(result.durationMs) }}</div>
+          <p class="early-fail-meta">实际专注时长</p>
+          <p class="result-pet-penalty">好感 -5</p>
+        </div>
+
+        <template v-else>
+          <PetGraphic
+            :animal-id="result.animalId ?? 'black-cat'"
+            :skin-id="result.skinId ?? 'default'"
+            :stage="result.status === 'completed' ? ((result.animalId ?? 'black-cat') === 'black-cat' ? 'win' : 3) : 'standby'"
+            :size="136"
+            :reduced-motion="reducedMotionPref"
+          />
+          <h1>{{ result.status === 'completed' ? '本次专注正常结束' : '专注已中断' }}</h1>
+          <p class="muted">{{ result.title }}</p>
+          <div class="result-duration number">{{ duration(result.durationMs) }}</div>
+          <p class="muted">实际专注时长</p>
+          <p v-if="result.status === 'completed' && resultEffect && resultEffect.litter > 0" class="result-pet-reward">
+            <img
+              :src="affectionHeartIcon"
+              alt=""
+              aria-hidden="true"
+              width="18"
+              height="18"
+              class="affection-heart-icon"
+            />
+            <span>好感 +{{ resultEffect.affectionDelta }} · 农场 +{{ resultEffect.litter }} 只</span>
+          </p>
+        </template>
 
         <div v-if="result.status !== 'interrupted'" class="note-box">
           <div class="note-input-row">
@@ -1142,7 +1195,7 @@ async function rest() {
               :animal-id="standbyAnimalId"
               :skin-id="standbySkinId"
               stage="standby"
-              :size="136"
+              :size="176"
               :bouncing="petBouncing"
               :reduced-motion="reducedMotionPref"
             />
@@ -1181,6 +1234,13 @@ async function rest() {
               :class="{ 'long-clock': standbyMode === 'countdown' && standbyMinutes >= 60 }"
             >
               {{ standbyMode === 'stopwatch' ? '00:00' : timer(standbyMinutes * 60_000) }}
+            </div>
+            <div class="clock-ruler" aria-hidden="true">
+              <span
+                class="clock-ruler-track"
+                :style="{ transform: `translateX(${rulerShiftPx}px)` }"
+              />
+              <span class="clock-ruler-indicator" />
             </div>
             <p class="clock-hint">
               {{ standbyMode === 'stopwatch' ? '正计时 · 向上或向右滑动切倒计时' : '倒计时 · 滑动数字调时长' }}
@@ -1301,7 +1361,17 @@ async function rest() {
             :aria-checked="whiteNoiseTrack === track.id"
             @click="selectWhiteNoise(track.id)"
           >
-            {{ track.label }}
+            <img
+              v-if="WHITE_NOISE_ICONS[track.id]"
+              :src="WHITE_NOISE_ICONS[track.id]"
+              alt=""
+              aria-hidden="true"
+              width="22"
+              height="22"
+              class="white-noise-icon"
+            />
+            <Icon v-else name="volumeX" :size="18" class="white-noise-off-icon" />
+            <span>{{ track.label }}</span>
           </button>
         </div>
         <div class="card white-noise-volume-card" data-decision-group>
@@ -1381,6 +1451,7 @@ async function rest() {
     max(var(--page-inline), env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom))
     max(var(--page-inline), env(safe-area-inset-left));
   min-height: 100dvh;
+  background: var(--bg-paper);
   display: flex;
   flex-direction: column;
 }
@@ -1408,23 +1479,28 @@ async function rest() {
 .header-tools {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   flex-shrink: 0;
 }
 .white-noise-trigger {
+  position: relative;
+  background: var(--surface-card);
+  border: 1px solid var(--line);
   color: var(--muted-surface);
 }
 .white-noise-trigger.active {
   background: var(--ink);
-  color: var(--white);
+  border-color: var(--ink);
+  color: var(--surface-card);
 }
 .task-pill {
   min-height: 48px;
-  min-width: 0;
+  min-width: 48px;
   flex: 0 1 auto;
-  padding: 10px 12px;
+  padding: 10px 14px;
   border-radius: 100px;
-  background: var(--surface);
+  background: var(--surface-card);
+  border: 1px solid var(--line);
   color: var(--ink);
   font-size: 14px;
   font-weight: 600;
@@ -1438,29 +1514,48 @@ async function rest() {
   white-space: nowrap;
 }
 .study-capsule {
-  min-height: 48px;
-  padding: 10px 12px;
-  border-radius: 100px;
-  background: var(--surface);
+  position: relative;
+  padding: 0;
+  background: var(--surface-card);
   border: 1px solid var(--line);
-  color: var(--muted-surface);
-  font-size: 13px;
-  font-weight: 600;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  flex-shrink: 0;
-  white-space: nowrap;
+  color: var(--ink);
 }
 .study-capsule[data-tone='enabled'] {
   background: var(--ink);
   border-color: var(--ink);
-  color: var(--white);
+  color: var(--surface-card);
 }
 .study-capsule[data-tone='warning'] {
-  background: #fff1ef;
-  border-color: #f8cbc3;
-  color: #c13a25;
+  background: var(--accent-vermilion-soft);
+  border-color: var(--accent-vermilion-line);
+  color: var(--accent-crimson);
+}
+.study-shield {
+  width: 22px;
+  height: 22px;
+  object-fit: contain;
+  pointer-events: none;
+}
+.study-capsule[data-tone='enabled'] .study-shield {
+  width: 24px;
+  height: 24px;
+  padding: 2px;
+  border-radius: 50%;
+  background: var(--bg-paper);
+}
+.header-tool-dot {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent-vermilion);
+  pointer-events: none;
+}
+.study-capsule[data-tone='enabled'] .header-tool-dot,
+.white-noise-trigger.active .header-tool-dot {
+  box-shadow: 0 0 0 1.5px var(--ink);
 }
 .lock-blocker-wrap {
   margin-top: 10px;
@@ -1524,7 +1619,8 @@ async function rest() {
   min-height: 48px;
   padding: 10px 16px;
   border-radius: 100px;
-  background: var(--surface);
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
   color: var(--muted-surface);
   font-size: 13px;
   font-weight: 500;
@@ -1551,6 +1647,44 @@ async function rest() {
   font-size: clamp(64px, 19vw, 96px);
   line-height: 1.1;
 }
+.clock-ruler {
+  position: relative;
+  width: min(240px, 72vw);
+  height: 14px;
+  margin: 4px auto 2px;
+  overflow: hidden;
+  mask-image: linear-gradient(to right, transparent, #000 18%, #000 82%, transparent);
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 18%, #000 82%, transparent);
+}
+.clock-ruler-track {
+  position: absolute;
+  inset: 2px -160px;
+  background: repeating-linear-gradient(
+    to right,
+    rgba(30, 29, 27, 0.24) 0 1px,
+    transparent 1px 10px
+  );
+  transition: transform 120ms ease;
+}
+.clock-ruler-indicator {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  width: 2px;
+  height: 14px;
+  transform: translateX(-50%);
+  border-radius: 2px;
+  background: var(--accent-vermilion);
+}
+.focus-page.reduced-motion .clock-ruler-track,
+.focus-page.reduced-motion .pet-bubble {
+  transition: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .clock-ruler-track {
+    transition: none !important;
+  }
+}
 .clock-hint {
   margin-top: 4px;
   font-size: 12px;
@@ -1563,6 +1697,14 @@ async function rest() {
   min-width: 50px;
   min-height: 48px;
   padding: 10px 12px;
+  background: var(--surface-soft);
+  color: var(--muted-surface);
+  font-weight: 500;
+}
+.quick-chip.active {
+  background: var(--ink);
+  color: var(--surface-card);
+  font-weight: 700;
 }
 .standby-cta-wrap {
   padding-top: 8px;
@@ -1660,7 +1802,7 @@ async function rest() {
   width: 48px;
   height: 48px;
   border-radius: 50%;
-  background: var(--white);
+  background: var(--surface-card);
   border: 1px solid var(--line);
   display: grid;
   place-items: center;
@@ -1677,7 +1819,7 @@ async function rest() {
   display: grid;
   place-items: center;
   background: var(--ink);
-  color: white;
+  color: var(--surface-card);
   flex-shrink: 0;
 }
 .end-control {
@@ -1702,21 +1844,63 @@ async function rest() {
   font-size: 24px;
   margin-top: 10px;
 }
+.early-fail-card {
+  width: 100%;
+  max-width: 340px;
+  padding: 20px 18px;
+  border-radius: var(--radius);
+  background: var(--accent-vermilion-soft);
+  border: 1px dashed var(--accent-vermilion-line);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+.early-fail-card h1 {
+  color: var(--accent-crimson);
+  margin-top: 4px;
+}
+.fail-melt-art {
+  width: 142px;
+  height: 142px;
+  object-fit: contain;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+.early-fail-reason,
+.early-fail-title,
+.early-fail-meta {
+  font-size: 14px;
+  color: var(--muted-surface);
+}
 .result-duration {
   font-size: 48px;
   margin-top: 14px;
   line-height: 1.25;
 }
+.early-fail-card .result-duration {
+  margin-top: 6px;
+}
 .result-pet-reward {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   font-size: 14px;
   font-weight: 600;
   color: var(--ink);
   margin-top: 4px;
 }
+.affection-heart-icon {
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
 .result-pet-penalty {
   font-size: 14px;
   font-weight: 600;
-  color: #c13a25;
+  color: var(--accent-crimson);
   margin-top: 4px;
 }
 .note-box {
@@ -1817,7 +2001,7 @@ async function rest() {
   min-height: 48px;
   min-width: 64px;
   padding: 10px 16px;
-  background: var(--white);
+  background: var(--surface-card);
   border: 1px solid var(--line);
 }
 .safety-sheet {
@@ -1863,12 +2047,33 @@ async function rest() {
 .white-noise-chip {
   width: 100%;
   min-height: 48px;
+  padding: 10px 14px;
   font-size: 14px;
   font-weight: 500;
   color: var(--ink);
+  background: var(--surface-soft);
+  gap: 8px;
 }
 .white-noise-chip.active {
-  color: var(--white);
+  background: var(--ink);
+  color: var(--surface-card);
+  font-weight: 600;
+}
+.white-noise-icon {
+  width: 22px;
+  height: 22px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+.white-noise-chip.active .white-noise-icon {
+  width: 24px;
+  height: 24px;
+  padding: 2px;
+  border-radius: 50%;
+  background: var(--bg-paper);
+}
+.white-noise-off-icon {
+  flex-shrink: 0;
 }
 .white-noise-volume-card {
   display: grid;

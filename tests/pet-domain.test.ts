@@ -431,4 +431,11 @@ describe('pet domain projection', () => {
     expect(getAnimalMeta('balloon-dog').failTitle).toBe('完蛋！你的气球小狗漏气挂了')
     expect(getAnimalMeta('green-parrot').failTitle).toBe('完蛋！你的小鹦鹉挂了')
   })
+
+  it('aligns D3 Warm Ink stage descriptions without changing ids, thresholds, or failTitles', () => {
+    expect(getAnimalMeta('pixel-bird').stages[2]).toBe('方块墨绘肥啾')
+    expect(getAnimalMeta('green-parrot').stages[0]).toBe('白羽红冠团')
+    expect(getAnimalMeta('green-parrot').stages[2]).toBe('红脸蛋小太阳鹦鹉')
+    expect(getAnimalMeta('balloon-dog').stages[2]).toBe('墨线扭扭气球狗')
+  })
 })

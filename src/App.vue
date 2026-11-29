@@ -7,7 +7,11 @@ import { notifyNativeSplashReady } from './platform/splash'
 import { createWebWakeLockController } from './platform/wakeLock'
 import { resolveRestDurationMs } from './domain/rest'
 import { useApp } from './stores/app'
-import Icon from './components/Icon.vue'
+import focusNavIcon from './assets/ink/icons/nav/focus.webp'
+import calendarNavIcon from './assets/ink/icons/nav/calendar.webp'
+import catNavIcon from './assets/ink/icons/nav/cat.webp'
+import statisticsNavIcon from './assets/ink/icons/nav/statistics.webp'
+import settingsPawNavIcon from './assets/ink/icons/nav/settings-paw.webp'
 import Sheet from './components/Sheet.vue'
 import RecoverySheet from './components/RecoverySheet.vue'
 import UpdateSettings from './components/UpdateSettings.vue'
@@ -131,11 +135,11 @@ watch(
   { immediate: true },
 )
 const tabs = [
-  { path: '/focus', label: '专注', icon: 'timer' },
-  { path: '/calendar', label: '时间轴', icon: 'calendar' },
-  { path: '/cat', label: '农场', icon: 'cat' },
-  { path: '/statistics', label: '统计', icon: 'statistics' },
-  { path: '/settings', label: '我的', icon: 'user' },
+  { path: '/focus', label: '专注', icon: focusNavIcon },
+  { path: '/calendar', label: '时间轴', icon: calendarNavIcon },
+  { path: '/cat', label: '农场', icon: catNavIcon },
+  { path: '/statistics', label: '统计', icon: statisticsNavIcon },
+  { path: '/settings', label: '我的', icon: settingsPawNavIcon },
 ]
 const swipe = createTabSwipe({
   paths: tabs.map((tab) => tab.path),
@@ -341,7 +345,15 @@ onBeforeUnmount(() => {
           :to="tab.path"
           :aria-label="tab.path === '/settings' && updates.hasUpdate ? '我的，有新版本' : tab.label"
           :aria-current="route.path === tab.path ? 'page' : undefined"
-          ><Icon :name="tab.icon" :size="25" /><span
+          ><img
+            class="tab-icon"
+            :src="tab.icon"
+            alt=""
+            aria-hidden="true"
+            width="24"
+            height="24"
+            draggable="false"
+          /><span
             v-if="tab.path === '/settings' && updates.hasUpdate"
             class="nav-update-dot"
             aria-hidden="true"
@@ -385,8 +397,8 @@ onBeforeUnmount(() => {
   width: max-content;
   max-width: min(85%, 430px);
   overflow: visible;
-  color: white;
-  background: #222f;
+  color: var(--surface-card);
+  background: rgba(30, 29, 27, 0.94);
 }
 .toast[popover]::backdrop {
   display: none;

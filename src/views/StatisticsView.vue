@@ -41,7 +41,8 @@ const periods = [
   ['all', '累计'],
 ]
 
-const HEATMAP_COLORS = ['#EAEAEA', '#D1D1D6', '#8E8E93', '#222222', '#EF4E36'] as const
+const HEATMAP_COLORS = ['#EAE5DC', '#D7CFC4', '#DF9385', '#E84D38', '#1E1D1B'] as const
+const DONUT_PALETTE = ['#1E1D1B', '#5E5A53', '#9B958B', '#CFC9BE', '#E84D38'] as const
 
 function isValidDateKey(value: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
@@ -161,25 +162,19 @@ const trendOption = computed(() => {
       data: values.map((value) => ({
         value,
         itemStyle: {
-          color: mean > 0 && value >= mean ? '#222222' : '#D1D1D6',
+          color: mean > 0 && value >= mean ? '#1E1D1B' : '#D6D1C7',
           borderRadius: [5, 5, 0, 0],
         },
       })),
       barMaxWidth: 24,
-      itemStyle: { color: '#222222', borderRadius: [5, 5, 0, 0] },
+      itemStyle: { color: '#1E1D1B', borderRadius: [5, 5, 0, 0] },
       ...(mean > 0
         ? {
             markLine: {
               symbol: ['none', 'none'],
               silent: true,
-              lineStyle: { color: '#737378', type: 'dashed', width: 1.5 },
-              label: {
-                show: true,
-                position: 'insideEndTop',
-                formatter: `均值 ${trendMeanLabel.value}`,
-                color: '#66666b',
-                fontSize: 12,
-              },
+              lineStyle: { color: 'rgba(30, 29, 27, 0.25)', type: 'dashed', width: 1.5 },
+              label: { show: false },
               data: [{ yAxis: mean }],
             },
           }
@@ -207,15 +202,15 @@ const trendOption = computed(() => {
               const slotW = api.size ? api.size([1, 0])[0] : 24
               const r = Math.max(2.5, Math.min(8, slotW * 0.36))
               if (val >= mean) {
-                // Perked dark animal head with #EF4E36 red comb
+                // Perked charcoal animal head with #E84D38 vermilion crown
                 const cy = y - r - 2
                 return {
                   type: 'group',
                   children: [
-                    // Red comb bumps
-                    { type: 'circle', shape: { cx: x - r * 0.32, cy: cy - r * 0.88, r: r * 0.24 }, style: { fill: '#EF4E36' } },
-                    { type: 'circle', shape: { cx: x, cy: cy - r * 1.04, r: r * 0.28 }, style: { fill: '#EF4E36' } },
-                    { type: 'circle', shape: { cx: x + r * 0.32, cy: cy - r * 0.88, r: r * 0.24 }, style: { fill: '#EF4E36' } },
+                    // Vermilion comb bumps
+                    { type: 'circle', shape: { cx: x - r * 0.32, cy: cy - r * 0.88, r: r * 0.24 }, style: { fill: '#E84D38' } },
+                    { type: 'circle', shape: { cx: x, cy: cy - r * 1.04, r: r * 0.28 }, style: { fill: '#E84D38' } },
+                    { type: 'circle', shape: { cx: x + r * 0.32, cy: cy - r * 0.88, r: r * 0.24 }, style: { fill: '#E84D38' } },
                     // Perked ears
                     {
                       type: 'polygon',
@@ -226,7 +221,7 @@ const trendOption = computed(() => {
                           [x - r * 0.22, cy - r * 0.62],
                         ],
                       },
-                      style: { fill: '#222222' },
+                      style: { fill: '#1E1D1B' },
                     },
                     {
                       type: 'polygon',
@@ -237,21 +232,21 @@ const trendOption = computed(() => {
                           [x + r * 0.22, cy - r * 0.62],
                         ],
                       },
-                      style: { fill: '#222222' },
+                      style: { fill: '#1E1D1B' },
                     },
-                    // Dark head
-                    { type: 'circle', shape: { cx: x, cy, r }, style: { fill: '#222222' } },
-                    // White eye circles + dark pupils
+                    // Charcoal ink head
+                    { type: 'circle', shape: { cx: x, cy, r }, style: { fill: '#1E1D1B' } },
+                    // White eye circles + charcoal pupils
                     { type: 'circle', shape: { cx: x - r * 0.34, cy: cy - r * 0.04, r: r * 0.25 }, style: { fill: '#FFFFFF' } },
                     { type: 'circle', shape: { cx: x + r * 0.34, cy: cy - r * 0.04, r: r * 0.25 }, style: { fill: '#FFFFFF' } },
-                    { type: 'circle', shape: { cx: x - r * 0.3, cy: cy - r * 0.04, r: r * 0.12 }, style: { fill: '#222222' } },
-                    { type: 'circle', shape: { cx: x + r * 0.3, cy: cy - r * 0.04, r: r * 0.12 }, style: { fill: '#222222' } },
-                    // Tiny accent beak/nose
-                    { type: 'circle', shape: { cx: x, cy: cy + r * 0.26, r: r * 0.14 }, style: { fill: '#EF4E36' } },
+                    { type: 'circle', shape: { cx: x - r * 0.3, cy: cy - r * 0.04, r: r * 0.12 }, style: { fill: '#1E1D1B' } },
+                    { type: 'circle', shape: { cx: x + r * 0.3, cy: cy - r * 0.04, r: r * 0.12 }, style: { fill: '#1E1D1B' } },
+                    // Tiny vermilion beak/nose
+                    { type: 'circle', shape: { cx: x, cy: cy + r * 0.26, r: r * 0.14 }, style: { fill: '#E84D38' } },
                   ],
                 }
               }
-              // Resting light-gray animal head
+              // Resting warm-gray animal head
               const ry = r * 0.72
               const rx = r * 0.98
               const cy = y - ry - 1.5
@@ -261,17 +256,17 @@ const trendOption = computed(() => {
                   {
                     type: 'ellipse',
                     shape: { cx: x, cy, rx, ry },
-                    style: { fill: '#D1D1D6', stroke: '#AEAEB2', lineWidth: 1 },
+                    style: { fill: '#D6D1C7', stroke: '#BFB8AC', lineWidth: 1 },
                   },
                   {
                     type: 'line',
                     shape: { x1: x - rx * 0.44, y1: cy, x2: x - rx * 0.14, y2: cy },
-                    style: { stroke: '#737378', lineWidth: 1.4, lineCap: 'round' },
+                    style: { stroke: '#6E6A63', lineWidth: 1.4, lineCap: 'round' },
                   },
                   {
                     type: 'line',
                     shape: { x1: x + rx * 0.14, y1: cy, x2: x + rx * 0.44, y2: cy },
-                    style: { stroke: '#737378', lineWidth: 1.4, lineCap: 'round' },
+                    style: { stroke: '#6E6A63', lineWidth: 1.4, lineCap: 'round' },
                   },
                 ],
               }
@@ -293,10 +288,10 @@ const trendOption = computed(() => {
     xAxis: {
       type: 'category',
       data: trend.value.labels,
-      axisLine: { lineStyle: { color: '#EAEAEA' } },
+      axisLine: { lineStyle: { color: 'rgba(30, 29, 27, 0.1)' } },
       axisTick: { show: false },
       axisLabel: {
-        color: '#66666b',
+        color: '#6E6A63',
         fontSize: 12,
         ...(period.value === 'day' ? { interval: (idx: number) => idx % 4 === 0 } : {}),
       },
@@ -307,9 +302,9 @@ const trendOption = computed(() => {
       min: 0,
       minInterval: 1,
       max: peak > 0 && peak < 1 ? 1 : undefined,
-      nameTextStyle: { color: '#66666b', fontSize: 12 },
-      splitLine: { lineStyle: { color: '#EAEAEA', type: 'dashed' } },
-      axisLabel: { color: '#66666b', fontSize: 12 },
+      nameTextStyle: { color: '#6E6A63', fontSize: 12 },
+      splitLine: { lineStyle: { color: 'rgba(30, 29, 27, 0.1)', type: 'dashed' } },
+      axisLabel: { color: '#6E6A63', fontSize: 12 },
     },
     series: baseSeries,
   }
@@ -322,6 +317,13 @@ const activeCategories = computed(() => {
     .slice()
     .sort((a, b) => (byCount ? b.count - a.count || b.ms - a.ms : b.ms - a.ms || b.count - a.count))
 })
+
+const distributionCategories = computed(() =>
+  activeCategories.value.map((category, index) => ({
+    ...category,
+    paletteColor: DONUT_PALETTE[index % DONUT_PALETTE.length]!,
+  })),
+)
 
 const distributionTotal = computed(() =>
   metric.value === 'count' ? stats.value.count : stats.value.totalMs,
@@ -346,11 +348,11 @@ const pieOption = computed(() => {
         radius: ['57%', '78%'],
         center: ['50%', '50%'],
         label: { show: false },
-        itemStyle: { borderColor: '#F5F5F5', borderWidth: 4, borderRadius: 5 },
-        data: activeCategories.value.map((c) => ({
+        itemStyle: { borderColor: '#FFFFFF', borderWidth: 4, borderRadius: 5 },
+        data: distributionCategories.value.map((c) => ({
           name: c.name,
           value: byCount ? c.count : c.ms,
-          itemStyle: { color: c.color },
+          itemStyle: { color: c.paletteColor },
         })),
       },
     ],
@@ -361,6 +363,8 @@ const hourOption = computed(() => {
   const isCount = metric.value === 'count'
   const values = isCount ? stats.value.hourCounts : stats.value.hours.map((v) => v / 60000)
   const peak = Math.max(0, ...values)
+  const nonZero = values.filter((v) => v > 0)
+  const mean = nonZero.length ? nonZero.reduce((sum, v) => sum + v, 0) / nonZero.length : 0
   return {
     animation: false,
     tooltip: {
@@ -373,10 +377,10 @@ const hourOption = computed(() => {
     xAxis: {
       type: 'category',
       data: Array.from({ length: 24 }, (_, i) => `${i}时`),
-      axisLine: { lineStyle: { color: '#EAEAEA' } },
+      axisLine: { lineStyle: { color: 'rgba(30, 29, 27, 0.1)' } },
       axisTick: { show: false },
       axisLabel: {
-        color: '#66666b',
+        color: '#6E6A63',
         fontSize: 12,
         interval: (idx: number) => idx % 4 === 0,
       },
@@ -387,9 +391,9 @@ const hourOption = computed(() => {
       min: 0,
       minInterval: 1,
       max: peak > 0 && peak < 1 ? 1 : undefined,
-      nameTextStyle: { color: '#66666b', fontSize: 12 },
-      splitLine: { lineStyle: { color: '#EAEAEA', type: 'dashed' } },
-      axisLabel: { color: '#66666b', fontSize: 12 },
+      nameTextStyle: { color: '#6E6A63', fontSize: 12 },
+      splitLine: { lineStyle: { color: 'rgba(30, 29, 27, 0.1)', type: 'dashed' } },
+      axisLabel: { color: '#6E6A63', fontSize: 12 },
     },
     series: [
       {
@@ -397,12 +401,17 @@ const hourOption = computed(() => {
         data: values.map((value) => ({
           value,
           itemStyle: {
-            color: peak > 0 && value === peak ? '#EF4E36' : '#737378',
+            color:
+              peak > 0 && value === peak
+                ? '#E84D38'
+                : mean > 0 && value >= mean
+                  ? '#1E1D1B'
+                  : '#D6D1C7',
             borderRadius: [4, 4, 0, 0],
           },
         })),
         barMaxWidth: 12,
-        itemStyle: { color: '#737378', borderRadius: [4, 4, 0, 0] },
+        itemStyle: { color: '#1E1D1B', borderRadius: [4, 4, 0, 0] },
       },
     ],
   }
@@ -489,11 +498,11 @@ function drawHeatmap() {
     ctx.fillStyle = HEATMAP_COLORS[day.level]
     fillRoundedRect(ctx, x, y, cellW, cellH, 2)
     if (i === selectedIdx) {
-      ctx.strokeStyle = day.level >= 3 ? '#FFFFFF' : '#222222'
+      ctx.strokeStyle = day.level >= 3 ? '#FFFFFF' : '#1E1D1B'
       ctx.lineWidth = 1.5
       strokeRoundedRect(ctx, x - 0.5, y - 0.5, cellW + 1, cellH + 1, 2.5)
       if (day.level >= 3) {
-        ctx.strokeStyle = '#222222'
+        ctx.strokeStyle = '#1E1D1B'
         ctx.lineWidth = 1
         strokeRoundedRect(ctx, x - 1.5, y - 1.5, cellW + 3, cellH + 3, 3)
       }
@@ -726,9 +735,14 @@ async function confirmRemove(record: FocusRecord) {
       </button>
     </div>
     <section class="stats-card" data-ux-card>
-      <div class="row between">
+      <div class="trend-card-header">
         <h2>{{ metric === 'count' ? '专注次数趋势' : '专注时长趋势' }}</h2>
-        <span class="chart-caption">{{ periodTitle }}</span>
+        <div class="trend-header-meta">
+          <span v-if="trendMeanLabel" class="trend-mean-label">
+            <i class="trend-mean-dash" aria-hidden="true" />均值 {{ trendMeanLabel }}
+          </span>
+          <span class="chart-caption">{{ periodTitle }}</span>
+        </div>
       </div>
       <Chart
         :option="trendOption"
@@ -820,9 +834,9 @@ async function confirmRemove(record: FocusRecord) {
       <div v-else class="no-distribution">
         <span class="empty-ring" /><span>还没有专注记录</span>
       </div>
-      <div v-if="activeCategories.length" class="legend-list">
-        <div v-for="row in activeCategories" :key="row.id" class="legend-row">
-          <span class="row"><i :style="{ background: row.color }" />{{ row.name }}</span
+      <div v-if="distributionCategories.length" class="legend-list">
+        <div v-for="row in distributionCategories" :key="row.id" class="legend-row">
+          <span class="row"><i :style="{ background: row.paletteColor }" />{{ row.name }}</span
           ><span
             ><strong>{{ metric === 'count' ? `${row.count} 次` : duration(row.ms) }}</strong
             ><small>{{
@@ -905,6 +919,11 @@ async function confirmRemove(record: FocusRecord) {
   </div>
 </template>
 <style scoped>
+.stats-page {
+  background: var(--bg-paper-deep);
+  min-height: calc(100dvh - var(--nav-height) - env(safe-area-inset-bottom));
+  padding-bottom: 24px;
+}
 .stats-page .icon-button {
   min-width: 48px;
   min-height: 48px;
@@ -912,6 +931,10 @@ async function confirmRemove(record: FocusRecord) {
 .stats-page .text-button {
   min-width: 48px;
   min-height: 48px;
+}
+.period-tabs,
+.metric-tabs {
+  background: #e6e1d8;
 }
 .mini-distribution {
   display: flex;
@@ -976,7 +999,8 @@ async function confirmRemove(record: FocusRecord) {
 }
 .stats-overview {
   padding: 20px;
-  background: var(--surface);
+  background: var(--surface-card);
+  border: 1px solid var(--line);
   border-radius: var(--radius);
   margin-bottom: 16px;
 }
@@ -1015,12 +1039,41 @@ async function confirmRemove(record: FocusRecord) {
 }
 .stats-card {
   padding: 20px;
-  background: var(--surface);
+  background: var(--surface-card);
+  border: 1px solid var(--line);
   border-radius: var(--radius);
   margin-bottom: 16px;
 }
 .stats-card:last-of-type {
   margin-bottom: 0;
+}
+.trend-card-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.trend-header-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  text-align: right;
+  min-width: 0;
+}
+.trend-mean-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.trend-mean-dash {
+  width: 14px;
+  height: 0;
+  border-top: 1.5px dashed rgba(30, 29, 27, 0.35);
+  display: inline-block;
 }
 .chart-caption {
   font-size: 12px;
@@ -1188,7 +1241,8 @@ async function confirmRemove(record: FocusRecord) {
   gap: 12px;
   padding: 16px;
   border-radius: var(--radius);
-  background: #fff1ef;
+  background: var(--accent-vermilion-soft);
+  border: 1px dashed var(--accent-vermilion-line);
 }
 .inline-confirm p {
   font-size: 14px;
@@ -1205,8 +1259,8 @@ async function confirmRemove(record: FocusRecord) {
 .danger-button {
   min-height: 48px;
   border-radius: 999px;
-  background: #c13a25;
-  color: #ffffff;
+  background: var(--accent-crimson);
+  color: var(--surface-card);
   font-weight: 600;
   padding: 0 16px;
 }

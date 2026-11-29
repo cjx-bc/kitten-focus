@@ -298,29 +298,41 @@ describe('Calendar, Statistics, Cat Placeholder & Settings/Backup (UF1, UF6, UF7
     }
     await selectTargetDay()
 
-    // Verify completed animal+skin card and early ghost + full #EF4E36 border (not border-left stripe)
+    // Verify Warm Ink paper backdrop, white focus card, soft vermilion dashed early card, and ghost-fail <img>
     const cardsCheck = await p.evaluate(() => {
-      const okSvg = document.querySelector('[data-record-id="r-ok"] svg.pet-svg')
+      const pageEl = document.querySelector('.calendar-page') as HTMLElement | null
+      const focusCard = document.querySelector('[data-record-id="r-ok"] .timeline-focus-card') as HTMLElement | null
+      const okPet = document.querySelector('[data-record-id="r-ok"] [data-animal-id]')
       const earlyCard = document.querySelector('[data-record-id="r-early"] .timeline-early-card') as HTMLElement | null
-      const ghost = document.querySelector('[data-record-id="r-early"] [data-ghost-icon="true"]')
-      if (!okSvg || !earlyCard || !ghost) return null
+      const ghost = document.querySelector('[data-record-id="r-early"] [data-ghost-icon="true"]') as HTMLImageElement | null
+      if (!pageEl || !focusCard || !okPet || !earlyCard || !ghost) return null
       const cs = getComputedStyle(earlyCard)
       return {
-        animalId: okSvg.getAttribute('data-animal-id'),
-        skinId: okSvg.getAttribute('data-skin-id'),
-        borderTop: `${cs.borderTopWidth} ${cs.borderTopColor}`,
-        borderLeft: `${cs.borderLeftWidth} ${cs.borderLeftColor}`,
-        borderRight: `${cs.borderRightWidth} ${cs.borderRightColor}`,
-        borderBottom: `${cs.borderBottomWidth} ${cs.borderBottomColor}`,
+        pageBg: getComputedStyle(pageEl).backgroundColor,
+        focusBg: getComputedStyle(focusCard).backgroundColor,
+        animalId: okPet.getAttribute('data-animal-id'),
+        skinId: okPet.getAttribute('data-skin-id'),
+        ghostTag: ghost.tagName,
+        ghostLoaded: ghost.complete && ghost.naturalWidth > 0,
+        earlyBg: cs.backgroundColor,
+        borderTop: `${cs.borderTopWidth} ${cs.borderTopStyle} ${cs.borderTopColor}`,
+        borderLeft: `${cs.borderLeftWidth} ${cs.borderLeftStyle} ${cs.borderLeftColor}`,
+        borderRight: `${cs.borderRightWidth} ${cs.borderRightStyle} ${cs.borderRightColor}`,
+        borderBottom: `${cs.borderBottomWidth} ${cs.borderBottomStyle} ${cs.borderBottomColor}`,
       }
     })
     expect(cardsCheck).toEqual({
+      pageBg: 'rgb(243, 239, 232)',
+      focusBg: 'rgb(255, 255, 255)',
       animalId: 'yellow-chick',
       skinId: 'chestnut',
-      borderTop: '1px rgb(239, 78, 54)',
-      borderLeft: '1px rgb(239, 78, 54)',
-      borderRight: '1px rgb(239, 78, 54)',
-      borderBottom: '1px rgb(239, 78, 54)',
+      ghostTag: 'IMG',
+      ghostLoaded: true,
+      earlyBg: 'rgba(232, 77, 56, 0.07)',
+      borderTop: '1px dashed rgba(232, 77, 56, 0.35)',
+      borderLeft: '1px dashed rgba(232, 77, 56, 0.35)',
+      borderRight: '1px dashed rgba(232, 77, 56, 0.35)',
+      borderBottom: '1px dashed rgba(232, 77, 56, 0.35)',
     })
 
     // Edit 复盘小结 inline and verify persistence across reload
@@ -335,11 +347,23 @@ describe('Calendar, Statistics, Cat Placeholder & Settings/Backup (UF1, UF6, UF7
     await selectTargetDay()
     expect(await p.evaluate(() => document.body.innerText)).toContain('完成高数第三章复盘')
 
-    // Lossless switch: 时间轴 -> 日程 -> 课表 -> 时间轴
+    // Lossless switch: 时间轴 -> 日程 -> 课表 -> 时间轴 (empty states render loaded empty-notebook art)
     await p.clickByRoleOrText({ text: '日程', selector: '.calendar-tabs button' })
     expect(await p.evaluate(() => document.body.innerText)).toContain('今天，留一点时间给自己')
+    expect(
+      await p.evaluate(() => {
+        const img = document.querySelector('.calendar-empty img.empty-notebook-art') as HTMLImageElement | null
+        return Boolean(img && img.complete && img.naturalWidth > 0)
+      }),
+    ).toBe(true)
     await p.clickByRoleOrText({ text: '课表', selector: '.calendar-tabs button' })
     expect(await p.evaluate(() => document.body.innerText)).toContain('开始一个新的学期')
+    expect(
+      await p.evaluate(() => {
+        const img = document.querySelector('.calendar-empty img.empty-notebook-art') as HTMLImageElement | null
+        return Boolean(img && img.complete && img.naturalWidth > 0)
+      }),
+    ).toBe(true)
     await p.clickByRoleOrText({ text: '时间轴', selector: '.calendar-tabs button' })
     expect(await p.evaluate(() => document.body.innerText)).toContain('完成高数第三章复盘')
 
@@ -371,6 +395,19 @@ describe('Calendar, Statistics, Cat Placeholder & Settings/Backup (UF1, UF6, UF7
     const timelineAfterManual = await p.evaluate(() => document.body.innerText ?? '')
     expect(timelineAfterManual).toContain('手动补录')
     expect(timelineAfterManual).toContain('图书馆忘开计时补录')
+    const manualCardCheck = await p.evaluate(() => {
+      const card = document.querySelector('[data-record-kind="manual"] .timeline-manual-card') as HTMLElement | null
+      const pencil = document.querySelector('[data-record-kind="manual"] img.manual-pencil-img') as HTMLImageElement | null
+      if (!card || !pencil) return null
+      return {
+        bg: getComputedStyle(card).backgroundColor,
+        pencilLoaded: pencil.complete && pencil.naturalWidth > 0,
+      }
+    })
+    expect(manualCardCheck).toEqual({
+      bg: 'rgb(255, 255, 255)',
+      pencilLoaded: true,
+    })
 
     // Weekly 4-color distribution preview & PNG export
     await p.clickByRoleOrText({ text: '一周分布图' })
@@ -699,11 +736,39 @@ describe('Calendar, Statistics, Cat Placeholder & Settings/Backup (UF1, UF6, UF7
     await p.navigateHash('#/statistics')
     await p.waitFor(() => window.location.hash.includes('/statistics'))
 
-    // Overview includes 提前结束次数 (1 today) & non-zero mean summary
+    // Overview includes 提前结束次数 (1 today) & non-zero mean summary; header mean label sits cleanly outside plot canvas
     const dayOverviewText = await p.evaluate(() => document.body.innerText)
     expect(dayOverviewText).toContain('提前结束次数')
     expect(dayOverviewText).toContain('40分钟')
     expect(dayOverviewText).toContain('非零均值 20分钟')
+
+    const statsWarmInkCheck = await p.evaluate(() => {
+      const pageEl = document.querySelector('.stats-page') as HTMLElement | null
+      const overview = document.querySelector('.stats-overview') as HTMLElement | null
+      const card = document.querySelector('.stats-card') as HTMLElement | null
+      const meanLabel = document.querySelector('.trend-mean-label') as HTMLElement | null
+      const trendCanvas = document.querySelector('.stats-card canvas') as HTMLCanvasElement | null
+      const legendDots = [...document.querySelectorAll('.legend-row i')].map((i) => getComputedStyle(i).backgroundColor)
+      if (!pageEl || !overview || !card || !meanLabel || !trendCanvas) return null
+      const meanRect = meanLabel.getBoundingClientRect()
+      const canvasRect = trendCanvas.getBoundingClientRect()
+      return {
+        pageBg: getComputedStyle(pageEl).backgroundColor,
+        overviewBg: getComputedStyle(overview).backgroundColor,
+        cardBg: getComputedStyle(card).backgroundColor,
+        meanText: (meanLabel.textContent ?? '').trim(),
+        meanAboveCanvas: meanRect.bottom <= canvasRect.top + 1,
+        legendDots,
+      }
+    })
+    expect(statsWarmInkCheck).toEqual({
+      pageBg: 'rgb(243, 239, 232)',
+      overviewBg: 'rgb(255, 255, 255)',
+      cardBg: 'rgb(255, 255, 255)',
+      meanText: '均值 20分钟',
+      meanAboveCanvas: true,
+      legendDots: ['rgb(30, 29, 27)', 'rgb(94, 90, 83)'],
+    })
 
     // Toggle 按时长 <-> 按次数: trend and distribution switch cleanly
     await p.clickByRoleOrText({ text: '按次数', exact: true, selector: '.metric-tabs button' })
@@ -725,6 +790,7 @@ describe('Calendar, Statistics, Cat Placeholder & Settings/Backup (UF1, UF6, UF7
       const canvas = document.querySelector('.heatmap-canvas') as HTMLCanvasElement | null
       const stage = document.querySelector('.heatmap-stage')
       const readout = document.querySelector('.heatmap-footer')
+      const scaleColors = [...document.querySelectorAll('.heatmap-scale i')].map((i) => getComputedStyle(i).backgroundColor)
       if (!canvas || !stage || !readout) return null
       const r = canvas.getBoundingClientRect()
       return {
@@ -734,6 +800,7 @@ describe('Calendar, Statistics, Cat Placeholder & Settings/Backup (UF1, UF6, UF7
         date: readout.getAttribute('data-heatmap-date'),
         count: readout.getAttribute('data-heatmap-count'),
         ms: readout.getAttribute('data-heatmap-ms'),
+        scaleColors,
         rect: { left: r.left, top: r.top, right: r.right, bottom: r.bottom },
       }
     })
@@ -744,6 +811,13 @@ describe('Calendar, Statistics, Cat Placeholder & Settings/Backup (UF1, UF6, UF7
     expect(heatmapMeta!.date).toBe(todayKey)
     expect(heatmapMeta!.count).toBe('2')
     expect(heatmapMeta!.ms).toBe(String(40 * 60000))
+    expect(heatmapMeta!.scaleColors).toEqual([
+      'rgb(234, 229, 220)',
+      'rgb(215, 207, 196)',
+      'rgb(223, 147, 133)',
+      'rgb(232, 77, 56)',
+      'rgb(30, 29, 27)',
+    ])
 
     // Keyboard ArrowLeft steps to yesterday
     await p.evaluate(() => {

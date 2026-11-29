@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { FocusItem, FocusRecord, Theme } from '../src/domain/model'
 import { buildManualFocusRecord } from '../src/domain/manualBackfill'
-import { projectPetDomain } from '../src/domain/pet'
+import { projectPetDomain, type FourColorState, type WeeklyFourColorCell } from '../src/domain/pet'
 import { statistics } from '../src/domain/statistics'
 import { makeBackup, readBackup } from '../src/domain/backup'
 import { emptyData } from '../src/domain/model'
@@ -306,5 +306,121 @@ describe('exportPngFile', () => {
     vi.doUnmock('../src/platform/bridge')
     vi.doUnmock('../src/platform/catFocusPlugin')
     vi.resetModules()
+  })
+})
+
+describe('renderWeeklyGridPngDataUrl Warm Ink palette', () => {
+  it('renders Warm Ink paper backdrop, charcoal/muted inks, warm hatch pause, and 4-state colors onto canvas', async () => {
+    const fillStylesUsed: string[] = []
+    const fillRectCalls: Array<{ fillStyle: string; w: number; h: number }> = []
+    const cellFillStyles: Array<unknown> = []
+    const tileFillStyles: string[] = []
+    const tileStrokeStyles: string[] = []
+    const hatchToken = { kind: 'warm-hatch-pattern' }
+
+    const createMockCtx = (isTile: boolean) => {
+      const ctx = {
+        fillStyle: '' as unknown,
+        strokeStyle: '' as unknown,
+        lineWidth: 1,
+        font: '',
+        textAlign: 'left',
+        fillRect: vi.fn((_x: number, _y: number, w: number, h: number) => {
+          if (isTile) tileFillStyles.push(String(ctx.fillStyle).toUpperCase())
+          else fillRectCalls.push({ fillStyle: String(ctx.fillStyle).toUpperCase(), w, h })
+        }),
+        fillText: vi.fn(() => {
+          fillStylesUsed.push(String(ctx.fillStyle).toUpperCase())
+        }),
+        beginPath: vi.fn(),
+        moveTo: vi.fn(),
+        lineTo: vi.fn(),
+        arcTo: vi.fn(),
+        closePath: vi.fn(),
+        fill: vi.fn(() => {
+          cellFillStyles.push(
+            typeof ctx.fillStyle === 'string' ? ctx.fillStyle.toUpperCase() : ctx.fillStyle,
+          )
+        }),
+        stroke: vi.fn(() => {
+          if (isTile) tileStrokeStyles.push(String(ctx.strokeStyle).toUpperCase())
+        }),
+        createPattern: vi.fn(() => hatchToken),
+      }
+      return ctx
+    }
+
+    const canvases: Array<{ width: number; height: number }> = []
+    vi.stubGlobal('document', {
+      createElement: vi.fn((tag: string) => {
+        if (tag !== 'canvas') return {}
+        const idx = canvases.length
+        const ctx = createMockCtx(idx > 0)
+        const canvas = {
+          width: 0,
+          height: 0,
+          getContext: vi.fn(() => ctx),
+          toDataURL: vi.fn(() => 'data:image/png;base64,warm-ink-grid'),
+        }
+        canvases.push(canvas)
+        return canvas
+      }),
+    })
+
+    try {
+      const { renderWeeklyGridPngDataUrl } = await import('../src/domain/weeklyGridPng')
+      const weekDates = [
+        '2026-11-23',
+        '2026-11-24',
+        '2026-11-25',
+        '2026-11-26',
+        '2026-11-27',
+        '2026-11-28',
+        '2026-11-29',
+      ]
+      const matrix: WeeklyFourColorCell[][] = weekDates.map((date) =>
+        Array.from({ length: 24 }, (_, hour) => ({
+          date,
+          hour,
+          state: 'empty' as FourColorState,
+          focusMs: 0,
+          pauseMs: 0,
+          earlyMs: 0,
+          manualMs: 0,
+        })),
+      )
+      matrix[0]![0] = { ...matrix[0]![0]!, state: 'focus' }
+      matrix[0]![1] = { ...matrix[0]![1]!, state: 'pause' }
+      matrix[0]![2] = { ...matrix[0]![2]!, state: 'early' }
+      matrix[0]![3] = { ...matrix[0]![3]!, state: 'manual' }
+
+      const out = renderWeeklyGridPngDataUrl({
+        weekDates,
+        matrix,
+        totalMs: 60 * 60_000,
+        sessionCount: 2,
+      })
+
+      expect(out).toBe('data:image/png;base64,warm-ink-grid')
+      expect(fillRectCalls[0]).toEqual({ fillStyle: '#FAF8F4', w: 920, h: 1140 })
+      expect(fillStylesUsed).toContain('#1E1D1B')
+      expect(fillStylesUsed).toContain('#6E6A63')
+      expect(tileFillStyles).toContain('#CFC9BE')
+      expect(tileStrokeStyles).toContain('#6E6A63')
+      expect(cellFillStyles).toContain('#EFECE5')
+      expect(cellFillStyles).toContain('#1E1D1B')
+      expect(cellFillStyles).toContain(hatchToken)
+      expect(cellFillStyles).toContain('#E84D38')
+      expect(cellFillStyles).toContain('#8C9A8E')
+
+      for (const legacy of ['#FFFFFF', '#F5F5F5', '#222222', '#737378', '#EAEAEA', '#EF4E36', '#D1D1D6']) {
+        expect(fillStylesUsed).not.toContain(legacy)
+        expect(cellFillStyles).not.toContain(legacy)
+        expect(tileFillStyles).not.toContain(legacy)
+      }
+    } finally {
+      vi.restoreAllMocks()
+      vi.unstubAllGlobals()
+    }
   })
 })

@@ -24,6 +24,8 @@ import Sheet from '../components/Sheet.vue'
 import { waitForDialogClose } from '../components/sheetClose'
 import UpdateSettings from '../components/UpdateSettings.vue'
 import { useUpdates } from '../stores/updates'
+import studyShieldIcon from '../assets/ink/icons/feature/study-shield.webp'
+import lockPadlockIcon from '../assets/ink/icons/feature/lock-padlock.webp'
 
 type SettingsSheet = 'duration' | 'restTiming' | 'sound' | 'backup' | 'about'
 
@@ -402,7 +404,14 @@ async function openBatteryOptimization() {
     <div class="settings-group">
       <button type="button" class="settings-row" @click="openStudy('home')">
         <span class="row">
-          <Icon name="shield" :size="20" />
+          <img
+            :src="studyShieldIcon"
+            alt=""
+            aria-hidden="true"
+            width="22"
+            height="22"
+            class="feature-icon"
+          />
           <span class="settings-row-copy">
             <span>学霸模式</span>
             <small>伴随专注计时生效，计入统计</small>
@@ -414,7 +423,14 @@ async function openBatteryOptimization() {
       </button>
       <RouterLink class="settings-row" to="/lock">
         <span class="row">
-          <Icon name="lock" :size="20" />
+          <img
+            :src="lockPadlockIcon"
+            alt=""
+            aria-hidden="true"
+            width="22"
+            height="22"
+            class="feature-icon"
+          />
           <span class="settings-row-copy">
             <span>独立锁机</span>
             <small>不绑待办、不计统计，单纯锁机</small>
@@ -734,6 +750,11 @@ async function openBatteryOptimization() {
   </div>
 </template>
 <style scoped>
+.settings-page {
+  background: var(--bg-paper-deep);
+  min-height: calc(100dvh - var(--nav-height) - env(safe-area-inset-bottom));
+  padding-bottom: 24px;
+}
 .profile {
   display: flex;
   align-items: center;
@@ -765,6 +786,16 @@ async function openBatteryOptimization() {
   background: var(--surface);
   border-radius: var(--radius);
   padding: 0 17px;
+}
+.settings-page > .settings-group {
+  background: var(--surface-card);
+  border: 1px solid var(--line);
+}
+.feature-icon {
+  width: 22px;
+  height: 22px;
+  object-fit: contain;
+  flex-shrink: 0;
 }
 .notification-preferences {
   display: grid;

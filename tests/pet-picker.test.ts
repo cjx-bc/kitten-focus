@@ -120,6 +120,35 @@ describe('PetPickerSheet single-layer companion roster & skin picker', () => {
     expect(mocks.app.data.pet.selectedSkins['black-cat']).toBe('cow')
   })
 
+  it('renders Warm Ink WebP art across roster/skin rows, affection-heart accent, and yellow-chick skins in a single Sheet', async () => {
+    const { html: rosterHtml } = await mountPickerSSR()
+
+    expect(rosterHtml).not.toContain('class="pet-svg"')
+    expect((rosterHtml.match(/class="pet-img"/g) ?? []).length).toBe(12)
+    expect(rosterHtml).toContain('icons/feature/affection-heart.webp')
+    expect(rosterHtml).toContain('pets/black-cat/stage-3.webp')
+    expect(rosterHtml).toContain('pets/balloon-dog/stage-3.webp')
+    expect(rosterHtml).toContain('pets/black-dragon/stage-3.webp')
+    expect(rosterHtml).toContain('class="skin-entry-thumb"')
+    expect((rosterHtml.match(/<dialog\b/g) ?? []).length).toBeLessThanOrEqual(1)
+
+    const { html: catSkinsHtml } = await mountPickerSSR({ open: true }, (s) => {
+      s.openSkinsView('black-cat')
+    })
+    expect(catSkinsHtml).toContain('pets/black-cat/stage-3.webp')
+    expect(catSkinsHtml).toContain('pets/black-cat/skin-cow-s3.webp')
+    expect(catSkinsHtml).toContain('pets/black-cat/skin-siamese-s3.webp')
+    expect(catSkinsHtml).toContain('class="skin-option-thumb"')
+
+    const { html: chickSkinsHtml } = await mountPickerSSR({ open: true }, (s) => {
+      s.openSkinsView('yellow-chick')
+    })
+    expect(chickSkinsHtml).toContain('小黄鸡毛色')
+    expect(chickSkinsHtml).toContain('pets/yellow-chick/stage-3.webp')
+    expect(chickSkinsHtml).toContain('pets/yellow-chick/skin-chestnut-s3.webp')
+    expect(chickSkinsHtml).toContain('pets/yellow-chick/skin-snow-s3.webp')
+  })
+
   it('toggles random mode via selectAnimal("random") and preserves selected skins without overwriting random', async () => {
     const { state } = await mountPickerSSR()
 
