@@ -1,9 +1,37 @@
-import { describe, expect, it } from 'vitest'
+import { createSSRApp, h, reactive } from 'vue'
+import { renderToString } from '@vue/server-renderer'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { makeRest, readRest, resolveRestDurationMs, REST_DURATION_MS } from '../src/domain/rest'
 import { settle } from '../src/domain/focus'
 import { statistics } from '../src/domain/statistics'
 import { projectPetDomain } from '../src/domain/pet'
-import type { ActiveFocus, FocusRecord } from '../src/domain/model'
+import { defaultProtection, emptyData, type ActiveFocus, type FocusRecord } from '../src/domain/model'
+
+const restMocks = vi.hoisted(() => ({
+  app: null as any,
+  router: { push: vi.fn(), replace: vi.fn() },
+}))
+
+vi.mock('../src/stores/app', () => ({ useApp: () => restMocks.app }))
+vi.mock('vue-router', () => ({
+  useRouter: () => restMocks.router,
+  onBeforeRouteLeave: () => {},
+}))
+vi.mock('../src/platform/bridge', () => ({
+  native: false,
+  protectionDriver: { status: vi.fn(async () => ({ supported: false })), apps: vi.fn(async () => []) },
+}))
+vi.mock('../src/platform/dnd', () => ({
+  dndDriver: { read: vi.fn(async () => ({ supported: false })), openSettings: vi.fn(), restore: vi.fn() },
+}))
+vi.mock('../src/platform/notifications', () => ({
+  notificationDriver: { read: vi.fn(async () => ({ supported: false })), openSettings: vi.fn(), rebind: vi.fn() },
+}))
+vi.mock('../src/platform/feedback', () => ({
+  playLightCompletionFeedback: vi.fn(),
+}))
+
+import RestView from '../src/views/RestView.vue'
 
 function record(minutes: number, mode: FocusRecord['mode'] = 'countdown'): FocusRecord {
   const startedAt = Date.parse('2026-11-15T08:00:00Z')
@@ -119,5 +147,60 @@ describe('custom rest duration (5 / 10 / 15 / 20 min)', () => {
     const afterPet = projectPetDomain({ records: [source], timeZone: 'UTC', now: rest.endsAt })
     expect(afterPet.affection).toBe(beforePet.affection)
     expect(afterPet.totalRaised).toBe(beforePet.totalRaised)
+  })
+})
+
+describe('RestView Warm Ink teacup UI', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    restMocks.app = reactive({
+      data: {
+        ...emptyData(),
+        preferences: {
+          defaultMinutes: 25,
+          restMinutes: 10,
+          sound: true,
+          vibration: true,
+          activeSemesterId: null,
+          protection: defaultProtection(),
+        },
+      },
+      themes: [],
+      items: [],
+      focus: { session: null, elapsedMs: 0 },
+      rest: { session: null, remainingMs: 0 },
+      lock: { session: null, remainingMs: 0, records: [] },
+      notify: vi.fn(),
+      start: vi.fn(async () => {}),
+      exitRest: vi.fn(async () => {}),
+      mutate: vi.fn(async (fn: any) => fn(restMocks.app.data)),
+      clearUnreadyProtections: vi.fn(async () => {}),
+    })
+  })
+
+  it('renders rest-teacup.webp inside .rest-stage card above Nunito countdown timer and skip/exit buttons', async () => {
+    const source = record(25)
+    const rest = makeRest(source, source.endedAt, resolveRestDurationMs(10))
+    restMocks.app.rest = { session: rest, remainingMs: 10 * 60_000 }
+
+    const runningHtml = await renderToString(createSSRApp({ render: () => h(RestView) }))
+    expect(runningHtml).toContain('class="rest-page"')
+    expect(runningHtml).toMatch(/class="[^"]*rest-stage[^"]*"[^>]*data-ux-card/)
+    expect(runningHtml).toContain('states/rest-teacup.webp')
+    expect(runningHtml).toContain('alt="茶杯里睡觉的小黑猫"')
+    expect(runningHtml).toMatch(/class="[^"]*rest-clock[^"]*number[^"]*"/)
+    expect(runningHtml).toContain('role="timer"')
+    expect(runningHtml).toContain('10:00')
+    expect(runningHtml).toContain('10 分钟')
+    expect(runningHtml).toContain('class="rest-meter"')
+    expect(runningHtml).toContain('aria-label="退出休息"')
+    expect(runningHtml).toContain('退出休息')
+    expect(runningHtml.indexOf('states/rest-teacup.webp')).toBeLessThan(runningHtml.indexOf('role="timer"'))
+
+    restMocks.app.rest = { session: { ...rest, state: 'completed' }, remainingMs: 0 }
+    const completedHtml = await renderToString(createSSRApp({ render: () => h(RestView) }))
+    expect(completedHtml).toContain('休息完成')
+    expect(completedHtml).toContain('再次专注')
+    expect(completedHtml).toContain('返回首页')
   })
 })

@@ -8,6 +8,7 @@ import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRouter } from 'vue-router'
 import { useApp } from '../stores/app'
 import { duration, timer } from '../domain/dates'
+import { STATE_ART } from '../domain/petArt'
 import { resolveRestDurationMs } from '../domain/rest'
 import { playLightCompletionFeedback } from '../platform/feedback'
 import Icon from '../components/Icon.vue'
@@ -280,6 +281,16 @@ onBeforeRouteLeave(async () => {
     <div class="rest-center">
       <div class="rest-stage" data-ux-card>
         <div class="stage-heading"><span class="rest-phase" role="status"><i :class="{ breathing: running }" aria-hidden="true" />{{ running ? '休息中' : '休息完成' }}</span><span>{{ restMinutesLabel }} 分钟</span></div>
+        <div class="rest-illustration">
+          <img
+            :src="STATE_ART.restTeacup"
+            alt="茶杯里睡觉的小黑猫"
+            width="156"
+            height="156"
+            class="rest-teacup-img"
+            draggable="false"
+          />
+        </div>
         <div class="rest-clock number" role="timer" aria-label="休息剩余时间" aria-live="off">
           {{ timer(app.rest.remainingMs) }}
         </div>
@@ -324,6 +335,7 @@ onBeforeRouteLeave(async () => {
 <style scoped>
 .rest-page {
   min-height: 100dvh;
+  background: var(--bg-paper);
   padding: calc(var(--page-block) + env(safe-area-inset-top))
     max(var(--page-inline), env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom))
     max(var(--page-inline), env(safe-area-inset-left));
@@ -363,9 +375,21 @@ onBeforeRouteLeave(async () => {
 .rest-stage {
   container-type: inline-size;
   padding: clamp(22px, 5vw, 32px);
-  background: var(--surface);
+  background: var(--surface-card);
   border: 1px solid var(--line);
   border-radius: var(--radius);
+}
+.rest-illustration {
+  display: flex;
+  justify-content: center;
+  padding-top: clamp(10px, 2dvh, 18px);
+}
+.rest-teacup-img {
+  width: clamp(128px, 36vw, 160px);
+  height: clamp(128px, 36vw, 160px);
+  object-fit: contain;
+  user-select: none;
+  -webkit-user-drag: none;
 }
 .stage-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; font-size: 12px; color: var(--muted-surface); }
 .rest-phase { display: flex; align-items: center; gap: 8px; color: var(--ink); }
@@ -381,7 +405,7 @@ onBeforeRouteLeave(async () => {
 .receipt-label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5px; }
 .receipt-duration { font-size: 16px; color: var(--muted); text-align: right; max-width: 45%; overflow-wrap: anywhere; }
 .rest-clock {
-  padding-block: clamp(24px, 5dvh, 44px);
+  padding-block: clamp(12px, 2.5dvh, 24px);
   text-align: center;
   font-size: clamp(56px, 17vw, 88px);
   font-size: clamp(48px, 26cqi, 88px);
@@ -400,7 +424,7 @@ onBeforeRouteLeave(async () => {
   max-width: 240px;
 }
 .rest-actions .secondary {
-  background: var(--white);
+  background: var(--surface-card);
   border: 1px solid var(--line);
 }
 .rest-actions .text-button,
@@ -419,7 +443,8 @@ onBeforeRouteLeave(async () => {
     padding: 12px 0;
   }
   .rest-stage { padding: 18px 24px; border-radius: var(--radius); }
-  .rest-clock { font-size: 60px; padding-block: 16px; }
+  .rest-teacup-img { width: 104px; height: 104px; }
+  .rest-clock { font-size: 60px; padding-block: 10px 16px; }
   .rest-receipt { padding-top: 12px; }
   .rest-actions {
     display: flex;
