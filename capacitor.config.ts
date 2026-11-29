@@ -3,6 +3,6 @@ const config: CapacitorConfig = {
   appId: 'com.xiaomao.focus',
   appName: '小猫专注',
   webDir: 'dist',
-  android: { backgroundColor: '#FFFFFF', allowMixedContent: false },
+  android: { backgroundColor: '#FAF8F4', allowMixedContent: false },
 }
 export default config

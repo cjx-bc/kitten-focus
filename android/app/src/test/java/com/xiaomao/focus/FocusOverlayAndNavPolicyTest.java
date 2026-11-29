@@ -156,13 +156,14 @@ public class FocusOverlayAndNavPolicyTest {
 
     @Test
     public void usesBrandSpecMonochromeTokensAndSupportsAllAnimalSilhouettesSafely() {
-        assertEquals("#FFFFFF", FocusBlockOverlay.COLOR_BG);
-        assertEquals("#F5F5F5", FocusBlockOverlay.COLOR_SURFACE);
-        assertEquals("#222222", FocusBlockOverlay.COLOR_INK);
-        assertEquals("#737378", FocusBlockOverlay.COLOR_MUTED);
-        assertEquals("#66666B", FocusBlockOverlay.COLOR_MUTED_SURFACE);
-        assertEquals("#EAEAEA", FocusBlockOverlay.COLOR_LINE);
-        assertEquals("#EF4E36", FocusBlockOverlay.COLOR_ACCENT);
+        assertEquals("#FAF8F4", FocusBlockOverlay.COLOR_BG);
+        assertEquals("#EFECE5", FocusBlockOverlay.COLOR_SURFACE);
+        assertEquals("#FFFFFF", FocusBlockOverlay.COLOR_CARD);
+        assertEquals("#1E1D1B", FocusBlockOverlay.COLOR_INK);
+        assertEquals("#6E6A63", FocusBlockOverlay.COLOR_MUTED);
+        assertEquals("#5E5A53", FocusBlockOverlay.COLOR_MUTED_SURFACE);
+        assertEquals("#E5E1D8", FocusBlockOverlay.COLOR_LINE);
+        assertEquals("#E84D38", FocusBlockOverlay.COLOR_ACCENT);
 
         assertEquals(null, FocusBlockOverlay.resolveNunitoTypeface(null));
 
@@ -175,8 +176,24 @@ public class FocusOverlayAndNavPolicyTest {
             int[] palette = FocusBlockOverlay.resolveAnimalPalette(animalId, "default");
             assertEquals(3, palette.length);
         }
+        int[] blackCat = FocusBlockOverlay.resolveAnimalPalette("black-cat", "default");
+        assertEquals(0xFF1E1D1B, blackCat[0]);
+        assertEquals(0xFFE84D38, blackCat[2]);
+
         int[] chestnut = FocusBlockOverlay.resolveAnimalPalette("yellow-chick", "chestnut");
         assertEquals(0xFF9C6B43, chestnut[0]);
+        assertEquals(0xFFE84D38, chestnut[2]);
+    }
+
+    @Test
+    public void usesStopIllustrationOnlyInBlockedAppAndGuardPullbackModes() {
+        assertFalse(FocusBlockOverlay.shouldUseStopIllustration(Mode.NONE));
+        assertFalse(FocusBlockOverlay.shouldUseStopIllustration(Mode.NORMAL_FOCUS));
+        assertFalse(FocusBlockOverlay.shouldUseStopIllustration(Mode.STUDY_LOCKED));
+        assertTrue(FocusBlockOverlay.shouldUseStopIllustration(Mode.BLOCKED_APP));
+        assertTrue(FocusBlockOverlay.shouldUseStopIllustration(Mode.GUARD_PULLBACK));
+        assertFalse(FocusBlockOverlay.trySetStopIllustration(null, null));
+        FocusBlockOverlay.applyWarmInkSystemBars(null);
     }
 
     @Test

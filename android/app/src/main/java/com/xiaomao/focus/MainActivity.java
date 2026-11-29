@@ -5,6 +5,7 @@ import android.animation.AnimatorListenerAdapter;
 import android.animation.AnimatorSet;
 import android.animation.ObjectAnimator;
 import android.content.Intent;
+import android.graphics.Color;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.provider.Settings;
@@ -36,8 +37,10 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(CatFocusPlugin.class);
         registerPlugin(AppUpdatesPlugin.class);
         super.onCreate(savedInstanceState);
+        FocusBlockOverlay.applyWarmInkSystemBars(this);
         // Android stretches the entire WebView at scroll edges, including fixed navigation.
         if (getBridge() != null && getBridge().getWebView() != null) {
+            getBridge().getWebView().setBackgroundColor(Color.parseColor(FocusBlockOverlay.COLOR_BG));
             getBridge().getWebView().setOverScrollMode(View.OVER_SCROLL_NEVER);
             getBridge().getWebView().setVerticalScrollBarEnabled(false);
             getBridge().getWebView().setHorizontalScrollBarEnabled(false);
@@ -112,6 +115,7 @@ public class MainActivity extends BridgeActivity {
         FocusAccessibilityService.cancelPullbackPulse();
         FocusBlockOverlay.onMainActivityFocused(this);
         FocusNotificationListener.rebindIfAuthorized(this);
+        FocusBlockOverlay.applyWarmInkSystemBars(this);
         applyImmersiveFocusIfNeeded();
     }
 
@@ -288,6 +292,7 @@ public class MainActivity extends BridgeActivity {
                         );
                         controller.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars());
                     } else {
+                        FocusBlockOverlay.applyWarmInkSystemBars(MainActivity.this);
                         controller.show(androidx.core.view.WindowInsetsCompat.Type.systemBars());
                     }
                 } catch (Exception ignored) {

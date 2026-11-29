@@ -1,5 +1,6 @@
 package com.xiaomao.focus;
 
+import android.app.Activity;
 import android.app.KeyguardManager;
 import android.content.Context;
 import android.content.Intent;
@@ -11,6 +12,8 @@ import android.graphics.Path;
 import android.graphics.PixelFormat;
 import android.graphics.RectF;
 import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Handler;
@@ -23,12 +26,17 @@ import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.Window;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.TextView;
+import androidx.core.content.ContextCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -91,32 +99,33 @@ final class FocusBlockOverlay {
 
     private static Map<String, AnimalPalette> buildAnimalPalettes() {
         Map<String, AnimalPalette> map = new HashMap<>();
-        map.put("black-cat", new AnimalPalette(0xFF222222, 0xFF3A3A3F, 0xFFEF4E36));
-        map.put("black-cat:cow", new AnimalPalette(0xFFFFFFFF, 0xFF222222, 0xFFEF4E36));
+        map.put("black-cat", new AnimalPalette(0xFF1E1D1B, 0xFF363430, 0xFFE84D38));
+        map.put("black-cat:cow", new AnimalPalette(0xFFFFFFFF, 0xFF1E1D1B, 0xFFE84D38));
         map.put("black-cat:siamese", new AnimalPalette(0xFFE7D8C3, 0xFF4A3C31, 0xFF698CAA));
-        map.put("yellow-chick", new AnimalPalette(0xFFF2C94C, 0xFFFFF3C4, 0xFFEF4E36));
-        map.put("yellow-chick:chestnut", new AnimalPalette(0xFF9C6B43, 0xFFE6C9A8, 0xFFEF4E36));
-        map.put("yellow-chick:snow", new AnimalPalette(0xFFFFFFFF, 0xFFF5F5F5, 0xFFE7A54A));
-        map.put("white-goose", new AnimalPalette(0xFFFFFFFF, 0xFFF5F5F5, 0xFFEF4E36));
-        map.put("orange-cat", new AnimalPalette(0xFFE7A54A, 0xFFFFF6E8, 0xFFEF4E36));
-        map.put("pixel-bird", new AnimalPalette(0xFFA08BB0, 0xFFF5F5F5, 0xFFEF4E36));
-        map.put("patch-bear", new AnimalPalette(0xFF222222, 0xFF85858B, 0xFFEF4E36));
-        map.put("green-parrot", new AnimalPalette(0xFF7B9A80, 0xFFE7A54A, 0xFFEF4E36));
-        map.put("flying-pig", new AnimalPalette(0xFF222222, 0xFF85858B, 0xFFEF4E36));
-        map.put("balloon-dog", new AnimalPalette(0xFFEF4E36, 0xFFE7A54A, 0xFFFFFFFF));
-        map.put("light-deer", new AnimalPalette(0xFF698CAA, 0xFFF5F5F5, 0xFFEF4E36));
-        map.put("angel-cat", new AnimalPalette(0xFF222222, 0xFFA08BB0, 0xFFE7A54A));
-        map.put("black-dragon", new AnimalPalette(0xFF222222, 0xFFE7A54A, 0xFFEF4E36));
+        map.put("yellow-chick", new AnimalPalette(0xFFF2C94C, 0xFFFFF3C4, 0xFFE84D38));
+        map.put("yellow-chick:chestnut", new AnimalPalette(0xFF9C6B43, 0xFFE6C9A8, 0xFFE84D38));
+        map.put("yellow-chick:snow", new AnimalPalette(0xFFFFFFFF, 0xFFEFECE5, 0xFFE7A54A));
+        map.put("white-goose", new AnimalPalette(0xFFFFFFFF, 0xFFEFECE5, 0xFFE84D38));
+        map.put("orange-cat", new AnimalPalette(0xFFE7A54A, 0xFFFFF6E8, 0xFFE84D38));
+        map.put("pixel-bird", new AnimalPalette(0xFFA08BB0, 0xFFEFECE5, 0xFFE84D38));
+        map.put("patch-bear", new AnimalPalette(0xFF1E1D1B, 0xFF6E6A63, 0xFFE84D38));
+        map.put("green-parrot", new AnimalPalette(0xFF7B9A80, 0xFFE7A54A, 0xFFE84D38));
+        map.put("flying-pig", new AnimalPalette(0xFF1E1D1B, 0xFF6E6A63, 0xFFE84D38));
+        map.put("balloon-dog", new AnimalPalette(0xFFE84D38, 0xFFE7A54A, 0xFFFFFFFF));
+        map.put("light-deer", new AnimalPalette(0xFF698CAA, 0xFFEFECE5, 0xFFE84D38));
+        map.put("angel-cat", new AnimalPalette(0xFF1E1D1B, 0xFFA08BB0, 0xFFE7A54A));
+        map.put("black-dragon", new AnimalPalette(0xFF1E1D1B, 0xFFE7A54A, 0xFFE84D38));
         return Collections.unmodifiableMap(map);
     }
 
-    static final String COLOR_BG = "#FFFFFF";
-    static final String COLOR_SURFACE = "#F5F5F5";
-    static final String COLOR_INK = "#222222";
-    static final String COLOR_MUTED = "#737378";
-    static final String COLOR_MUTED_SURFACE = "#66666B";
-    static final String COLOR_LINE = "#EAEAEA";
-    static final String COLOR_ACCENT = "#EF4E36";
+    static final String COLOR_BG = "#FAF8F4";
+    static final String COLOR_SURFACE = "#EFECE5";
+    static final String COLOR_CARD = "#FFFFFF";
+    static final String COLOR_INK = "#1E1D1B";
+    static final String COLOR_MUTED = "#6E6A63";
+    static final String COLOR_MUTED_SURFACE = "#5E5A53";
+    static final String COLOR_LINE = "#E5E1D8";
+    static final String COLOR_ACCENT = "#E84D38";
 
     private static final long TICK_INTERVAL_MS = 1000L;
     private static final long WHITELIST_LAUNCH_GRACE_MS = 2500L;
@@ -190,6 +199,23 @@ final class FocusBlockOverlay {
 
     static boolean shouldUseCompactHeader(SubPanel panel) {
         return panel == SubPanel.WHITE_NOISE || panel == SubPanel.WHITELIST;
+    }
+
+    static boolean shouldUseStopIllustration(Mode mode) {
+        return mode == Mode.BLOCKED_APP || mode == Mode.GUARD_PULLBACK;
+    }
+
+    /** Loads the stop-sign black cat WebP into {@code target}, returning false if unavailable. */
+    static boolean trySetStopIllustration(Context context, ImageView target) {
+        if (context == null || target == null) return false;
+        try {
+            Drawable drawable = ContextCompat.getDrawable(context, R.drawable.overlay_cat_stop);
+            if (drawable == null) return false;
+            target.setImageDrawable(drawable);
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
     }
 
     private static long safeUptimeMs() {
@@ -992,21 +1018,37 @@ final class FocusBlockOverlay {
         ));
 
         final boolean compactHeader = shouldUseCompactHeader(subPanel);
-        boolean guardDoor = mode == Mode.BLOCKED_APP || mode == Mode.GUARD_PULLBACK;
+        final boolean stopIllustration = shouldUseStopIllustration(mode);
         if (!compactHeader) {
-            PetGuardView petView = new PetGuardView(
-                app,
-                snap.animalId,
-                snap.skinId,
-                guardDoor,
-                snap.elapsedMs,
-                snap.targetMs,
-                snap.countdown
-            );
-            LinearLayout.LayoutParams petLp = new LinearLayout.LayoutParams(dp(app, 108), dp(app, 108));
-            petLp.bottomMargin = dp(app, 10);
-            petView.setLayoutParams(petLp);
-            center.addView(petView);
+            boolean renderedStopIllustration = false;
+            if (stopIllustration) {
+                ImageView stopView = new ImageView(app);
+                stopView.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                stopView.setAdjustViewBounds(true);
+                stopView.setContentDescription("举朱红禁止牌黑猫");
+                if (trySetStopIllustration(app, stopView)) {
+                    LinearLayout.LayoutParams stopLp = new LinearLayout.LayoutParams(dp(app, 152), dp(app, 152));
+                    stopLp.bottomMargin = dp(app, 8);
+                    stopView.setLayoutParams(stopLp);
+                    center.addView(stopView);
+                    renderedStopIllustration = true;
+                }
+            }
+            if (!renderedStopIllustration) {
+                PetGuardView petView = new PetGuardView(
+                    app,
+                    snap.animalId,
+                    snap.skinId,
+                    stopIllustration,
+                    snap.elapsedMs,
+                    snap.targetMs,
+                    snap.countdown
+                );
+                LinearLayout.LayoutParams petLp = new LinearLayout.LayoutParams(dp(app, 108), dp(app, 108));
+                petLp.bottomMargin = dp(app, 10);
+                petView.setLayoutParams(petLp);
+                center.addView(petView);
+            }
         }
 
         TextView modeHint = new TextView(app);
@@ -1637,7 +1679,7 @@ final class FocusBlockOverlay {
     private static LinearLayout buildCard(Context app) {
         LinearLayout card = new LinearLayout(app);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(pillBg(Color.parseColor(COLOR_BG), dp(app, 20), dp(app, 1), Color.parseColor(COLOR_LINE)));
+        card.setBackground(pillBg(Color.parseColor(COLOR_CARD), dp(app, 20), dp(app, 1), Color.parseColor(COLOR_LINE)));
         card.setPadding(dp(app, 18), dp(app, 18), dp(app, 18), dp(app, 18));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.topMargin = dp(app, 20);
@@ -1655,7 +1697,7 @@ final class FocusBlockOverlay {
         btn.setMinimumHeight(dp(app, 48));
         btn.setPadding(dp(app, 12), dp(app, 10), dp(app, 12), dp(app, 10));
         if (primary) {
-            btn.setTextColor(Color.parseColor(COLOR_BG));
+            btn.setTextColor(Color.parseColor(COLOR_CARD));
             btn.setBackground(pillBg(Color.parseColor(COLOR_INK), dp(app, 100), 0, 0));
         } else {
             btn.setTextColor(Color.parseColor(COLOR_INK));
@@ -1668,7 +1710,7 @@ final class FocusBlockOverlay {
     private static TextView buildRadioPillButton(Context app, String label, boolean selected, View.OnClickListener click) {
         TextView btn = buildPillButton(app, label, selected, click);
         if (selected) {
-            btn.setTextColor(Color.parseColor(COLOR_BG));
+            btn.setTextColor(Color.parseColor(COLOR_CARD));
             btn.setBackground(pillBg(Color.parseColor(COLOR_INK), dp(app, 100), 0, 0));
         }
         return btn;
@@ -1755,25 +1797,25 @@ final class FocusBlockOverlay {
             int bodyColor = palette[0];
             int bellyColor = palette[1];
             int accentColor = palette[2];
-            int inkColor = 0xFF222222;
+            int inkColor = 0xFF1E1D1B;
             boolean lightBody = bodyColor == 0xFFFFFFFF;
 
             if (guardDoor) {
-                // Minimal doorway arch behind the guarding animal
+                // Minimal doorway arch behind the guarding animal (fallback when drawable unavailable)
                 rect.set(16f, 8f, 104f, 108f);
-                fill.setColor(0xFFF5F5F5);
+                fill.setColor(0xFFEFECE5);
                 canvas.drawRoundRect(rect, 44f, 44f, fill);
-                stroke.setColor(0xFFEAEAEA);
+                stroke.setColor(0xFFE5E1D8);
                 stroke.setStrokeWidth(2f);
                 canvas.drawRoundRect(rect, 44f, 44f, stroke);
 
-                fill.setColor(0xFFEF4E36);
+                fill.setColor(0xFFE84D38);
                 rect.set(30f, 106f, 90f, 110f);
                 canvas.drawRoundRect(rect, 2f, 2f, fill);
             }
 
             // Ground shadow scales with growth stage
-            fill.setColor(0x14000000);
+            fill.setColor(0x141E1D1B);
             float shadowHalfW = stage == 1 ? 22f : stage == 2 ? 28f : 32f;
             rect.set(60f - shadowHalfW, 100f, 60f + shadowHalfW, 111f);
             canvas.drawOval(rect, fill);
@@ -1798,7 +1840,7 @@ final class FocusBlockOverlay {
                 canvas.drawPath(path, stroke);
             }
             if (stage >= 2 && ("angel-cat".equals(animalId) || "flying-pig".equals(animalId) || "black-dragon".equals(animalId))) {
-                fill.setColor("angel-cat".equals(animalId) ? bellyColor : 0xFF85858B);
+                fill.setColor("angel-cat".equals(animalId) ? bellyColor : 0xFF6E6A63);
                 float wingSpread = stage == 2 ? 4f : 0f;
                 rect.set(18f + wingSpread, 58f, 38f, 80f);
                 canvas.drawOval(rect, fill);
@@ -1970,7 +2012,34 @@ final class FocusBlockOverlay {
         }
     }
 
-    private static GradientDrawable pillBg(int fillColor, int radiusPx, int strokePx, int strokeColor) {
+    /** Applies warm-paper window background and light system bars for zero splash/WebView seam. */
+    @SuppressWarnings("deprecation")
+    static void applyWarmInkSystemBars(Activity activity) {
+        if (activity == null) return;
+        Window window = activity.getWindow();
+        if (window == null) return;
+        int paperBg = Color.parseColor(COLOR_BG);
+        window.setBackgroundDrawable(new ColorDrawable(paperBg));
+        View decor = window.getDecorView();
+        if (decor != null) {
+            decor.setBackgroundColor(paperBg);
+        }
+        window.setStatusBarColor(paperBg);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            window.setNavigationBarColor(paperBg);
+        }
+        if (decor != null) {
+            WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(window, decor);
+            if (controller != null) {
+                controller.setAppearanceLightStatusBars(true);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                    controller.setAppearanceLightNavigationBars(true);
+                }
+            }
+        }
+    }
+
+    static GradientDrawable pillBg(int fillColor, int radiusPx, int strokePx, int strokeColor) {
         GradientDrawable d = new GradientDrawable();
         d.setColor(fillColor);
         d.setCornerRadius(radiusPx);
