@@ -66,6 +66,7 @@ export const STATE_ART = {
   restTeacup,
   failMelt,
   emptyNotebook,
+  ghostFail: commonGhostFail,
 } as const
 
 export const BLACK_CAT_CATALOG_ART = blackCatCatalogS3
