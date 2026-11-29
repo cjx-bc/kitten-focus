@@ -12,6 +12,7 @@ import { waitForDialogClose } from '../components/sheetClose'
 import Icon from '../components/Icon.vue'
 import AppWhitelistEditor from '../components/AppWhitelistEditor.vue'
 import LockMainEntrySetting from '../components/LockMainEntrySetting.vue'
+import lockPadlockIcon from '../assets/ink/icons/feature/lock-padlock.webp'
 
 const app = useApp(), router = useRouter()
 const draft = ref<LockConfiguration | null>(null)
@@ -261,7 +262,16 @@ onUnmounted(() => {
     <header class="page-header">
       <button type="button" class="icon-button" aria-label="返回我的" @click="router.replace('/settings')"><Icon name="back" /></button>
       <h1>独立锁机</h1>
-      <span class="header-space" aria-hidden="true" />
+      <span class="header-space" aria-hidden="true">
+        <img
+          :src="lockPadlockIcon"
+          alt=""
+          aria-hidden="true"
+          width="22"
+          height="22"
+          class="lock-feature-icon"
+        />
+      </span>
     </header>
 
     <template v-if="session">
@@ -465,21 +475,24 @@ onUnmounted(() => {
   </div>
 </template>
 <style scoped>
-.lock-page { display: grid; gap: 18px; padding-bottom: 36px; }
+.lock-page { display: grid; align-content: start; gap: 18px; min-height: 100dvh; background: var(--bg-paper-deep); padding-bottom: 36px; }
 .page-header { gap: 12px; margin-bottom: 0; }
 .page-header h1 { flex: 1; }
-.header-space { width: 48px; flex-shrink: 0; }
+.header-space { width: 48px; height: 48px; display: grid; place-items: center; flex-shrink: 0; }
+.lock-feature-icon { width: 22px; height: 22px; object-fit: contain; }
 .lock-center { text-align: center; padding: 48px 0 32px; display: grid; gap: 10px; }
 .lock-center p { line-height: 1.7; }
 .focus-clock { font-size: clamp(72px, 22vw, 112px); font-weight: 900; line-height: 1.2; letter-spacing: -0.065em; white-space: nowrap; }
 .focus-clock.long-clock { font-size: clamp(58px, 16vw, 83px); }
-.settings-group { background: var(--surface); border-radius: var(--radius); overflow: hidden; }
+.settings-group { background: var(--surface-card); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
 .lock-configuration { display: grid; gap: 12px; padding: 20px; border-bottom: 1px solid var(--line); }
 .lock-configuration:last-child { border-bottom: none; }
 .lock-configuration .row { justify-content: flex-end; gap: 10px; }
 .lock-configuration button { min-height: 48px; min-width: 48px; }
 .surface-muted { color: var(--muted-surface); font-size: 13px; margin-top: 4px; }
-.lock-result { background: var(--surface); border-radius: var(--radius); padding: 20px; display: grid; gap: 6px; }
+.lock-result { background: var(--surface-card); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px; display: grid; gap: 6px; }
+.lock-page > .notice { background: var(--surface-card); border: 1px solid var(--line); }
+.lock-page > .secondary.wide { background: var(--surface-card); border: 1px solid var(--line); }
 .lock-result h2 { font-size: 17px; }
 .result-note { color: var(--muted-surface); font-size: 13px; }
 .lock-advanced { margin-top: 8px; }

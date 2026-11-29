@@ -7,22 +7,39 @@
 :root {
   color-scheme: light;
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif;
-  color: #222;
-  --ink: #222;
-  --muted: #737378;
-  --muted-surface: #66666b;
-  --surface: #f5f5f5;
-  --line: #eaeaea;
-  --field-line: #ececee;
-  --focus: #838388;
-  --accent: #ef4e36;
-  --white: #fff;
+
+  /* 暖纸与墨色核心 Token */
+  --bg-paper: #faf8f4;
+  --bg-paper-deep: #f3efe8;
+  --surface-card: #ffffff;
+  --surface-soft: #efece5;
+  --ink-primary: #1e1d1b;
+  --ink-secondary: #6e6a63;
+  --ink-secondary-surface: #5e5a53;
+  --ink-line: rgba(30, 29, 27, 0.1);
+  --accent-vermilion: #e84d38;
+  --accent-crimson: #c13a25;
+  --accent-vermilion-soft: rgba(232, 77, 56, 0.07);
+  --accent-vermilion-line: rgba(232, 77, 56, 0.35);
+
+  /* 兼容别名 */
+  --white: var(--bg-paper);
+  --surface: var(--surface-soft);
+  --ink: var(--ink-primary);
+  --muted: var(--ink-secondary);
+  --muted-surface: var(--ink-secondary-surface);
+  --line: var(--ink-line);
+  --field-line: rgba(30, 29, 27, 0.14);
+  --focus: #7a756d;
+  --accent: var(--accent-vermilion);
+
+  color: var(--ink);
   --radius: 20px;
   --nav-height: clamp(60px, 9dvh, 64px);
   --page-inline: 24px;
   --page-block: clamp(12px, 2.3dvh, 20px);
   --content-width: 100%;
-  background: #f1f1f1;
+  background: var(--bg-paper-deep);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
@@ -47,7 +64,7 @@ body {
 }
 ::selection {
   background: var(--ink);
-  color: var(--white);
+  color: var(--surface-card);
 }
 button,
 input,
@@ -152,7 +169,7 @@ textarea {
 input:not([type='checkbox']):not([type='radio']):not([type='color']):not([type='range']):focus,
 select:focus,
 textarea:focus {
-  background: var(--white);
+  background: var(--surface-card);
   border-color: var(--focus);
 }
 input[type='checkbox'] {
@@ -209,7 +226,7 @@ legend {
   max-width: var(--content-width);
   min-height: 100dvh;
   margin: 0 auto;
-  background: var(--white);
+  background: var(--bg-paper);
   position: relative;
   padding-bottom: calc(var(--nav-height) + env(safe-area-inset-bottom));
   overflow-x: clip;
@@ -269,15 +286,15 @@ main {
 }
 .primary {
   background: var(--ink);
-  color: var(--white);
+  color: var(--surface-card);
 }
 .secondary {
   background: var(--surface);
   color: var(--ink);
 }
 .danger-button {
-  background: #fff1ef;
-  color: #c13a25;
+  background: var(--accent-vermilion-soft);
+  color: var(--accent-crimson);
 }
 .text-button {
   min-height: 48px;
@@ -290,11 +307,11 @@ main {
   font-size: 14px;
 }
 .text-button.danger {
-  color: #c13a25;
+  color: var(--accent-crimson);
 }
 :is(.card, .notice, .settings-group, .more-settings, .inline-confirm, .inline-confirm-box, .conflict-banner, .metered-confirm, .capability, .recovery-step, .perm-card, .farm-record-bar, .timeline-card, .ongoing)
   :is(.secondary, .icon-button.soft) {
-  background: var(--white);
+  background: var(--surface-card);
   border: 1px solid var(--line);
 }
 :is(.card, .notice, .settings-group, .more-settings, .inline-confirm, .inline-confirm-box, .conflict-banner, .metered-confirm, .capability, .recovery-step, .perm-card, .farm-record-bar, .timeline-card, .ongoing)
@@ -344,8 +361,8 @@ main {
   line-height: 1.6;
 }
 .form-error {
-  background: #fff1ef;
-  color: #a32a19;
+  background: var(--accent-vermilion-soft);
+  color: var(--accent-crimson);
   padding: 12px;
   border-radius: 12px;
   font-size: 14px;
@@ -396,8 +413,8 @@ main {
   height: calc(var(--nav-height) + env(safe-area-inset-bottom));
   padding: 6px max(10px, env(safe-area-inset-right))
     calc(6px + env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
-  background: rgba(255, 255, 255, 0.97);
-  border-top: 1px solid #f1f1f1;
+  background: rgba(250, 248, 244, 0.97);
+  border-top: 1px solid var(--line);
   display: flex;
   justify-content: space-around;
   align-items: center;
@@ -415,8 +432,17 @@ main {
 .tabbar a[aria-current='page'] {
   color: var(--ink);
 }
-.tabbar a[aria-current='page'] svg {
-  stroke-width: 2.4;
+.tabbar a .tab-icon {
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
+  opacity: 0.52;
+  pointer-events: none;
+  transition: opacity 150ms ease, transform 150ms ease;
+}
+.tabbar a[aria-current='page'] .tab-icon {
+  opacity: 1;
+  transform: scale(1.06);
 }
 .nav-update-dot {
   position: absolute;
@@ -453,7 +479,7 @@ main {
   color: var(--muted);
 }
 .boot-native {
-  background: var(--white);
+  background: var(--bg-paper);
 }
 html.sheet-open {
   overflow: hidden;
@@ -469,15 +495,15 @@ html.sheet-open {
   max-width: 496px;
   max-height: calc(100dvh - max(12px, env(safe-area-inset-top)) - max(12px, env(safe-area-inset-bottom)));
   border-radius: var(--radius);
-  background: var(--white);
+  background: var(--surface-card);
   color: var(--ink);
-  box-shadow: 0 20px 80px #0002;
+  box-shadow: 0 20px 80px rgba(30, 29, 27, 0.12);
   overflow: auto;
   overscroll-behavior: contain;
   scroll-padding-block: 88px 20px;
 }
 .sheet::backdrop {
-  background: #0005;
+  background: rgba(30, 29, 27, 0.34);
 }
 .sheet:focus { outline: none; }
 .sheet-motion-enter-active {
@@ -513,7 +539,7 @@ html.sheet-open {
   position: sticky;
   top: 0;
   z-index: 1;
-  background: var(--white);
+  background: var(--surface-card);
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -575,7 +601,7 @@ html.sheet-open {
   color: var(--muted-surface);
 }
 .segmented button.active {
-  background: var(--white);
+  background: var(--surface-card);
   color: var(--ink);
   font-weight: 650;
 }
@@ -598,7 +624,7 @@ html.sheet-open {
 }
 .chip.active {
   background: var(--ink);
-  color: white;
+  color: var(--surface-card);
 }
 .color-picker {
   display: flex;
@@ -609,7 +635,7 @@ html.sheet-open {
   width: 48px;
   height: 48px;
   border-radius: 50%;
-  border: 8px solid var(--white);
+  border: 8px solid var(--surface-card);
   box-shadow: 0 0 0 1px var(--line);
 }
 .color-swatch.active {
@@ -625,8 +651,8 @@ html.sheet-open {
   max-width: min(85vw, 430px);
   padding: 12px 20px;
   border-radius: 100px;
-  background: #222f;
-  color: white;
+  background: rgba(30, 29, 27, 0.94);
+  color: var(--surface-card);
   font-size: 14px;
   z-index: 100;
   text-align: center;
@@ -641,8 +667,8 @@ html.sheet-open {
   opacity: 0;
 }
 .error-banner {
-  background: #fff1ef;
-  color: #a32a19;
+  background: var(--accent-vermilion-soft);
+  color: var(--accent-crimson);
   font-size: 13px;
   padding: 12px 20px;
   display: flex;
@@ -679,13 +705,13 @@ html.sheet-open {
   height: 24px;
   min-height: 24px;
   flex-shrink: 0;
-  border: 1px solid #d9d9df;
+  border: 1px solid rgba(30, 29, 27, 0.16);
   border-radius: 100px;
-  background: #e7e7ec;
+  background: #e3dfd6;
   padding: 0;
   position: relative;
   cursor: pointer;
-  box-shadow: inset 0 1px 2px #00000004;
+  box-shadow: inset 0 1px 2px rgba(30, 29, 27, 0.03);
   transition: background-color 180ms ease, border-color 180ms ease;
 }
 .switch input[type='checkbox']:before {
@@ -697,32 +723,32 @@ html.sheet-open {
   width: 18px;
   height: 18px;
   border-radius: 50%;
-  background: var(--white);
-  border: 1px solid #00000006;
-  box-shadow: 0 1px 3px #00000024;
+  background: var(--surface-card);
+  border: 1px solid rgba(30, 29, 27, 0.06);
+  box-shadow: 0 1px 3px rgba(30, 29, 27, 0.16);
   transition: width 120ms cubic-bezier(0.2, 0, 0, 1), transform 180ms cubic-bezier(0.2, 0, 0, 1), box-shadow 180ms ease;
 }
 .switch input[type='checkbox']:checked {
-  background: #29292d;
-  border-color: #29292d;
+  background: var(--ink-primary);
+  border-color: var(--ink-primary);
 }
 .switch input[type='checkbox']:checked:before {
   transform: translateX(18px);
 }
 .switch:has(input[type='checkbox']:not(:disabled)):active input[type='checkbox'],
 .switch input[type='checkbox']:not(:disabled):active {
-  background: #dedee5;
-  border-color: #c5c5cd;
+  background: #d7d2c7;
+  border-color: #b9b3a7;
 }
 .switch:has(input[type='checkbox']:not(:disabled)):active input[type='checkbox']:before,
 .switch input[type='checkbox']:not(:disabled):active:before {
   width: 22px;
-  box-shadow: 0 1px 4px #0000002e;
+  box-shadow: 0 1px 4px rgba(30, 29, 27, 0.2);
 }
 .switch:has(input[type='checkbox']:checked:not(:disabled)):active input[type='checkbox'],
 .switch input[type='checkbox']:checked:not(:disabled):active {
-  background: #1a1a1d;
-  border-color: #1a1a1d;
+  background: #141311;
+  border-color: #141311;
 }
 .switch:has(input[type='checkbox']:checked:not(:disabled)):active input[type='checkbox']:before,
 .switch input[type='checkbox']:checked:not(:disabled):active:before {
@@ -731,26 +757,26 @@ html.sheet-open {
 .switch input[type='checkbox']:disabled {
   opacity: 1;
   cursor: not-allowed;
-  background: #f0f0f3;
-  border-color: #e5e5ea;
+  background: #ebe7df;
+  border-color: #dfdacf;
   box-shadow: none;
 }
 .switch input[type='checkbox']:disabled:before {
-  background: #fbfbfc;
-  border-color: #e6e6eb;
+  background: var(--bg-paper);
+  border-color: #dfdacf;
   box-shadow: none;
 }
 .switch input[type='checkbox']:checked:disabled {
-  background: #a4a4ad;
-  border-color: #a4a4ad;
+  background: #a6a096;
+  border-color: #a6a096;
 }
 @media (hover: hover) {
   .switch input[type='checkbox']:not(:disabled):hover {
-    border-color: #a9a9b2;
+    border-color: #9e988e;
   }
   .switch input[type='checkbox']:checked:not(:disabled):hover {
-    background: #3a3a40;
-    border-color: #3a3a40;
+    background: #33312e;
+    border-color: #33312e;
   }
 }
 .switch input[type='radio'] {
@@ -847,8 +873,8 @@ html.sheet-open {
   }
   .app-shell {
     box-shadow:
-      0 0 0 1px #e7e7e7,
-      0 20px 80px #00000008;
+      0 0 0 1px var(--ink-line),
+      0 20px 80px rgba(30, 29, 27, 0.06);
   }
 }
 @media (prefers-reduced-motion: reduce) {

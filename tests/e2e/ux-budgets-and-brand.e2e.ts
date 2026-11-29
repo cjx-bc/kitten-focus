@@ -258,7 +258,52 @@ describe('Comprehensive UX Budgets & brand-spec.md Visual Gate (UF10, Tier 2 & T
     expect(failures).toEqual([])
   })
 
-  it('enforces Input Scheme A focus styling (#F5F5F5/#ECECEE -> #FFFFFF/#838388, no #EF4E36 ring, invariant box size) across sheets', async () => {
+  it('renders all 5 bottom tabbar links with hand-drawn WebP <img> icons, empty textContent, intact aria-label/aria-current, and warm-paper tabbar styling', async () => {
+    await page.setViewport(390, 844)
+    await page.goto(`${server.url}/#/focus`, true)
+
+    const tabbarAudit = await page.evaluate(() => {
+      const nav = document.querySelector('nav.tabbar')
+      const links = [...document.querySelectorAll('nav.tabbar a')]
+      return {
+        navBg: nav ? getComputedStyle(nav).backgroundColor : '',
+        links: links.map((a) => {
+          const img = a.querySelector('img')
+          const svg = a.querySelector('svg')
+          return {
+            label: (a.getAttribute('aria-label') ?? '').replace('，有新版本', ''),
+            current: a.getAttribute('aria-current'),
+            text: (a.textContent ?? '').trim(),
+            hasSvg: Boolean(svg),
+            hasImg: Boolean(img),
+            imgAlt: img?.getAttribute('alt'),
+            imgAriaHidden: img?.getAttribute('aria-hidden'),
+            imgComplete: img?.complete ?? false,
+            imgNaturalWidth: img?.naturalWidth ?? 0,
+            imgSrc: img?.getAttribute('src') ?? '',
+          }
+        }),
+      }
+    })
+
+    expect(tabbarAudit.navBg).toBe('rgba(250, 248, 244, 0.97)')
+    expect(tabbarAudit.links).toHaveLength(5)
+    expect(tabbarAudit.links.map((l) => l.label)).toEqual(['专注', '时间轴', '农场', '统计', '我的'])
+    expect(tabbarAudit.links[0]?.current).toBe('page')
+    for (const link of tabbarAudit.links) {
+      expect(link.text).toBe('')
+      expect(link.hasSvg).toBe(false)
+      expect(link.hasImg).toBe(true)
+      expect(link.imgAlt).toBe('')
+      expect(link.imgAriaHidden).toBe('true')
+      expect(link.imgComplete).toBe(true)
+      expect(link.imgNaturalWidth).toBeGreaterThan(0)
+      expect(link.imgSrc).toMatch(/\.webp|^data:image\/webp/)
+    }
+    page.assertNoErrors('hand-drawn tabbar icons')
+  })
+
+  it('enforces Input Scheme A focus styling (#EFECE5/rgba(30,29,27,0.14) -> #FFFFFF/#7A756D, no #E84D38 or #EF4E36 ring, invariant box size) across sheets', async () => {
     await page.setViewport(390, 844)
     await page.goto(`${server.url}/#/tasks`, true)
 

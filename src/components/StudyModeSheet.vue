@@ -61,6 +61,7 @@ import Sheet from './Sheet.vue'
 import Icon from './Icon.vue'
 import AppWhitelistEditor from './AppWhitelistEditor.vue'
 import { waitForDialogClose } from './sheetClose'
+import studyShieldIcon from '../assets/ink/icons/feature/study-shield.webp'
 
 const props = withDefaults(defineProps<{ open: boolean; initialView?: SheetView }>(), {
   initialView: 'home',
@@ -852,7 +853,14 @@ async function importWallpaperOriginal(lockSource: boolean) {
       <div class="modules-list" :class="{ 'modules-dimmed': !masterEnabled }">
         <div class="module-row">
           <button type="button" class="module-nav" @click="view = 'apps'">
-            <Icon name="shield" :size="19" />
+            <img
+              :src="studyShieldIcon"
+              alt=""
+              aria-hidden="true"
+              width="20"
+              height="20"
+              class="module-feature-icon"
+            />
             <span class="module-text">
               <strong>应用限制</strong>
               <small>{{ moduleSummaryText('apps', prefs) }}</small>
@@ -1693,7 +1701,7 @@ small {
   min-height: 48px;
 }
 .status-action.warn {
-  color: #c13a25;
+  color: var(--accent-crimson);
 }
 .status-action.ok {
   color: var(--ink);
@@ -1705,6 +1713,15 @@ small {
 }
 .modules-dimmed .module-nav {
   color: var(--muted);
+}
+.module-feature-icon {
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+.modules-dimmed .module-feature-icon {
+  opacity: 0.65;
 }
 .module-row {
   display: flex;
@@ -1776,8 +1793,9 @@ small {
   min-height: 48px;
   padding: 10px 14px;
   border-radius: var(--radius);
-  background: #fff1ef;
-  color: #c13a25;
+  background: var(--accent-vermilion-soft);
+  border: 1px solid var(--accent-vermilion-line);
+  color: var(--accent-crimson);
   font-size: 13px;
   font-weight: 600;
   text-align: left;
@@ -1834,15 +1852,16 @@ small {
   font-size: 12px;
   padding: 2px 8px;
   border-radius: 999px;
-  background: var(--white);
+  background: var(--surface-card);
+  border: 1px solid var(--line);
   color: var(--muted-surface);
 }
 .perm-badge.required {
-  color: #c13a25;
+  color: var(--accent-crimson);
 }
 .perm-state {
   font-size: 12px;
-  color: #c13a25;
+  color: var(--accent-crimson);
 }
 .perm-state.ok {
   color: var(--ink);
