@@ -47,6 +47,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Unified native full-screen overlay covering active focus and lock sessions.
@@ -130,24 +131,70 @@ final class FocusBlockOverlay {
     private static final long TICK_INTERVAL_MS = 1000L;
     private static final long WHITELIST_LAUNCH_GRACE_MS = 2500L;
     private static final ExecutorService WORKER = Executors.newSingleThreadExecutor();
+    private static final LifecycleGate LIFECYCLE = new LifecycleGate();
+
+    static final class LifecycleGate {
+        private final AtomicLong renderGen = new AtomicLong(0L);
+        private final AtomicLong tickGen = new AtomicLong(0L);
+        private boolean tickActive = false;
+
+        long currentRenderToken() {
+            return renderGen.get();
+        }
+
+        long beginRender() {
+            return renderGen.incrementAndGet();
+        }
+
+        boolean isCurrentRender(long token) {
+            return renderGen.get() == token;
+        }
+
+        synchronized void invalidate() {
+            renderGen.incrementAndGet();
+            tickGen.incrementAndGet();
+            tickActive = false;
+        }
+
+        synchronized void invalidateTickOnly() {
+            tickGen.incrementAndGet();
+            tickActive = false;
+        }
+
+        synchronized long tryAcquireTick() {
+            if (tickActive) return -1L;
+            tickActive = true;
+            return tickGen.incrementAndGet();
+        }
+
+        synchronized boolean isCurrentTick(long token) {
+            return tickActive && tickGen.get() == token;
+        }
+
+        synchronized void releaseTick(long token) {
+            if (tickGen.get() == token) {
+                tickActive = false;
+            }
+        }
+    }
 
     private static volatile Handler cachedMainHandler;
     private static volatile Typeface cachedNunitoTypeface;
     private static volatile boolean nunitoLoadAttempted = false;
-    private static WindowManager windowManager;
-    private static View overlayView;
-    private static Context appContext;
-    private static Context attachedWindowContext;
-    private static Mode currentMode = Mode.NONE;
-    private static String blockedPackage = "";
-    private static String guardReasonLabel = "";
+    private static volatile WindowManager windowManager;
+    private static volatile View overlayView;
+    private static volatile Context appContext;
+    private static volatile Context attachedWindowContext;
+    private static volatile Mode currentMode = Mode.NONE;
+    private static volatile String blockedPackage = "";
+    private static volatile String guardReasonLabel = "";
     private static volatile boolean mainForeground = false;
     private static volatile String currentRoute = "/focus";
     private static volatile boolean safeRouteSuppressed = false;
     private static volatile String yieldedWhitelistPackage = "";
     private static volatile long whitelistLaunchGraceUntilMs = 0L;
     private static volatile SubPanel subPanel = SubPanel.NONE;
-    private static volatile boolean tickScheduled = false;
+    private static volatile Runnable activeTickRunnable;
 
     private static volatile String lastRenderedSignature = "";
     private static volatile boolean lastAttachedLocked = false;
@@ -434,18 +481,31 @@ final class FocusBlockOverlay {
     }
 
     static void dismiss() {
-        tickScheduled = false;
+        LIFECYCLE.invalidate();
         Handler handler = mainHandler();
+        Runnable pendingTick = activeTickRunnable;
+        if (handler != null && pendingTick != null) {
+            handler.removeCallbacks(pendingTick);
+        }
         if (handler == null) {
             windowManager = null;
             overlayView = null;
+            attachedWindowContext = null;
             currentMode = Mode.NONE;
             blockedPackage = "";
             guardReasonLabel = "";
             subPanel = SubPanel.NONE;
+            lastRenderedSignature = "";
+            activeTickRunnable = null;
             return;
         }
         Runnable task = () -> {
+            LIFECYCLE.invalidateTickOnly();
+            Runnable currentTick = activeTickRunnable;
+            if (currentTick != null) {
+                handler.removeCallbacks(currentTick);
+                activeTickRunnable = null;
+            }
             if (windowManager != null && overlayView != null) {
                 try {
                     windowManager.removeViewImmediate(overlayView);
@@ -470,10 +530,20 @@ final class FocusBlockOverlay {
 
     /** Clears stale accessibility overlay references after system unbind and falls back to SYSTEM_ALERT_WINDOW if granted. */
     static void onAccessibilityDisconnected(Context context) {
-        tickScheduled = false;
+        LIFECYCLE.invalidate();
         Handler handler = mainHandler();
+        Runnable pendingTick = activeTickRunnable;
+        if (handler != null && pendingTick != null) {
+            handler.removeCallbacks(pendingTick);
+        }
         final Context app = context == null ? null : context.getApplicationContext();
         Runnable task = () -> {
+            LIFECYCLE.invalidateTickOnly();
+            Runnable currentTick = activeTickRunnable;
+            if (handler != null && currentTick != null) {
+                handler.removeCallbacks(currentTick);
+            }
+            activeTickRunnable = null;
             if (windowManager != null && overlayView != null
                 && attachedWindowContext != null
                 && !(attachedWindowContext instanceof android.accessibilityservice.AccessibilityService)) {
@@ -505,9 +575,12 @@ final class FocusBlockOverlay {
     private static void refreshFromControlAsync(Context context) {
         if (context == null) return;
         final Context app = context.getApplicationContext();
+        final long expectedGen = LIFECYCLE.currentRenderToken();
         WORKER.execute(() -> {
             try {
+                if (!LIFECYCLE.isCurrentRender(expectedGen)) return;
                 JSONObject observation = new FocusControl(app).observeSessionState();
+                if (!LIFECYCLE.isCurrentRender(expectedGen)) return;
                 showForSession(app, observation);
             } catch (Exception ignored) {
             }
@@ -517,11 +590,14 @@ final class FocusBlockOverlay {
     private static void refreshCurrentOverlayAsync(Context context) {
         if (context == null) return;
         final Context app = context.getApplicationContext();
+        final long expectedGen = LIFECYCLE.currentRenderToken();
         final Mode modeSnapshot = currentMode;
         final String reasonSnapshot = guardReasonLabel;
         WORKER.execute(() -> {
             try {
+                if (!LIFECYCLE.isCurrentRender(expectedGen)) return;
                 JSONObject observation = new FocusControl(app).observeSessionState();
+                if (!LIFECYCLE.isCurrentRender(expectedGen)) return;
                 boolean isBlocked = modeSnapshot == Mode.BLOCKED_APP;
                 boolean isGuard = modeSnapshot == Mode.GUARD_PULLBACK;
                 if (isBlocked || isGuard) {
@@ -566,18 +642,22 @@ final class FocusBlockOverlay {
     ) {
         Handler handler = mainHandler();
         if (handler == null) return;
+        final long renderToken = LIFECYCLE.beginRender();
         if (Looper.myLooper() == Looper.getMainLooper()) {
             WORKER.execute(() -> {
+                if (!LIFECYCLE.isCurrentRender(renderToken)) return;
                 SessionSnapshot snap = extractSnapshot(app, observation);
+                if (!LIFECYCLE.isCurrentRender(renderToken)) return;
                 Handler main = mainHandler();
                 if (main != null) {
-                    main.post(() -> applySnapshotOnMain(app, snap, blockedApp, guardPullback, reasonLabel));
+                    main.post(() -> applySnapshotOnMain(app, snap, blockedApp, guardPullback, reasonLabel, renderToken));
                 }
             });
             return;
         }
         SessionSnapshot snap = extractSnapshot(app, observation);
-        handler.post(() -> applySnapshotOnMain(app, snap, blockedApp, guardPullback, reasonLabel));
+        if (!LIFECYCLE.isCurrentRender(renderToken)) return;
+        handler.post(() -> applySnapshotOnMain(app, snap, blockedApp, guardPullback, reasonLabel, renderToken));
     }
 
     private static void applySnapshotOnMain(
@@ -585,8 +665,12 @@ final class FocusBlockOverlay {
         SessionSnapshot snap,
         boolean blockedApp,
         boolean guardPullback,
-        String reasonLabel
+        String reasonLabel,
+        long renderToken
     ) {
+        if (!LIFECYCLE.isCurrentRender(renderToken)) {
+            return;
+        }
         appContext = app;
         if (!snap.active) {
             dismiss();
@@ -617,6 +701,9 @@ final class FocusBlockOverlay {
         if (!canAttachOverlay(app)) {
             return;
         }
+        if (!LIFECYCLE.isCurrentRender(renderToken)) {
+            return;
+        }
         currentMode = resolved;
         guardReasonLabel = reasonLabel == null ? "" : reasonLabel;
         attachOrUpdateWindow(app, snap, resolved);
@@ -624,29 +711,33 @@ final class FocusBlockOverlay {
     }
 
     private static void scheduleTick(Context app) {
-        if (tickScheduled) return;
         Handler handler = mainHandler();
         if (handler == null) return;
-        tickScheduled = true;
-        handler.postDelayed(new Runnable() {
+        final long tickToken = LIFECYCLE.tryAcquireTick();
+        if (tickToken < 0L) return;
+        Runnable tick = new Runnable() {
             @Override
             public void run() {
-                if (overlayView == null || currentMode == Mode.NONE) {
-                    tickScheduled = false;
+                if (!LIFECYCLE.isCurrentTick(tickToken) || overlayView == null || currentMode == Mode.NONE) {
+                    LIFECYCLE.releaseTick(tickToken);
+                    if (activeTickRunnable == this) activeTickRunnable = null;
                     return;
                 }
                 PowerManager pm = app.getSystemService(PowerManager.class);
                 KeyguardManager km = app.getSystemService(KeyguardManager.class);
                 if ((pm != null && !pm.isInteractive()) || (km != null && km.isKeyguardLocked())) {
                     Handler main = mainHandler();
-                    if (main != null && overlayView != null) {
+                    if (main != null && LIFECYCLE.isCurrentTick(tickToken) && overlayView != null) {
                         main.postDelayed(this, TICK_INTERVAL_MS);
                     } else {
-                        tickScheduled = false;
+                        LIFECYCLE.releaseTick(tickToken);
+                        if (activeTickRunnable == this) activeTickRunnable = null;
                     }
                     return;
                 }
+                final Runnable self = this;
                 WORKER.execute(() -> {
+                    if (!LIFECYCLE.isCurrentTick(tickToken)) return;
                     try {
                         JSONObject obs = new FocusControl(app).observeSessionState();
                         SessionSnapshot snap = extractSnapshot(app, obs);
@@ -654,13 +745,13 @@ final class FocusBlockOverlay {
                             obs = new FocusControl(app).reconcile();
                             snap = extractSnapshot(app, obs);
                         }
-                        final JSONObject finalObs = obs;
                         final SessionSnapshot finalSnap = snap;
                         Handler main = mainHandler();
-                        if (main != null) {
+                        if (main != null && LIFECYCLE.isCurrentTick(tickToken)) {
                             main.post(() -> {
-                                if (overlayView == null || currentMode == Mode.NONE) {
-                                    tickScheduled = false;
+                                if (!LIFECYCLE.isCurrentTick(tickToken) || overlayView == null || currentMode == Mode.NONE) {
+                                    LIFECYCLE.releaseTick(tickToken);
+                                    if (activeTickRunnable == self) activeTickRunnable = null;
                                     return;
                                 }
                                 if (!finalSnap.active || FocusProtection.isInActiveCall(app)) {
@@ -685,24 +776,36 @@ final class FocusBlockOverlay {
                                     return;
                                 }
                                 attachOrUpdateWindow(app, finalSnap, activeMode);
-                                if (overlayView != null) {
-                                    main.postDelayed(this, TICK_INTERVAL_MS);
+                                if (LIFECYCLE.isCurrentTick(tickToken) && overlayView != null) {
+                                    main.postDelayed(self, TICK_INTERVAL_MS);
                                 } else {
-                                    tickScheduled = false;
+                                    LIFECYCLE.releaseTick(tickToken);
+                                    if (activeTickRunnable == self) activeTickRunnable = null;
                                 }
                             });
+                        } else {
+                            LIFECYCLE.releaseTick(tickToken);
                         }
                     } catch (Exception ignored) {
                         Handler main = mainHandler();
-                        if (main != null && overlayView != null) {
-                            main.postDelayed(this, TICK_INTERVAL_MS);
+                        if (main != null && LIFECYCLE.isCurrentTick(tickToken)) {
+                            main.post(() -> {
+                                if (LIFECYCLE.isCurrentTick(tickToken) && overlayView != null) {
+                                    main.postDelayed(self, TICK_INTERVAL_MS);
+                                } else {
+                                    LIFECYCLE.releaseTick(tickToken);
+                                    if (activeTickRunnable == self) activeTickRunnable = null;
+                                }
+                            });
                         } else {
-                            tickScheduled = false;
+                            LIFECYCLE.releaseTick(tickToken);
                         }
                     }
                 });
             }
-        }, TICK_INTERVAL_MS);
+        };
+        activeTickRunnable = tick;
+        handler.postDelayed(tick, TICK_INTERVAL_MS);
     }
 
     private static void attachOrUpdateWindow(Context app, SessionSnapshot snap, Mode mode) {

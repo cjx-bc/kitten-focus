@@ -68,8 +68,17 @@ public class FocusEngineRegretWindowTest {
     private static final class NoopEffects implements FocusEngine.SideEffects {
         int cancelledCount = 0;
         int syncRestCount = 0;
+        int scheduleCount = 0;
+        JSONObject lastScheduledSession = null;
 
-        @Override public void scheduleFocus(JSONObject session) {}
+        @Override public void scheduleFocus(JSONObject session) {
+            scheduleCount++;
+            try {
+                lastScheduledSession = session == null ? null : new JSONObject(session.toString());
+            } catch (JSONException e) {
+                throw new RuntimeException(e);
+            }
+        }
         @Override public void showFocus(JSONObject session, long elapsedMs) {}
         @Override public void cancelFocusAlarm() {}
         @Override public void cancelFocus() { cancelledCount++; }
@@ -253,5 +262,43 @@ public class FocusEngineRegretWindowTest {
         assertThrows(IllegalStateException.class, () -> engine.action("fail_leave"));
         assertEquals("sess-1", store.read("active").getString("id"));
         assertNull(store.read("lastFinished"));
+    }
+
+    @Test
+    public void reschedulesStrictCountdownAlarmFromMonotonicRemainingAfterClockJumpOrPrematureAlarm() throws Exception {
+        MemoryStore store = new MemoryStore();
+        FakeClock clock = new FakeClock();
+        NoopEffects effects = new NoopEffects();
+        FocusEngine engine = new FocusEngine(store, clock, effects);
+
+        engine.start(session("countdown", true)); // 25m target
+        assertEquals(1, effects.scheduleCount);
+
+        // Normal read without clock jump does NOT spam alarm rescheduling
+        clock.advance(2_000L);
+        engine.action("read");
+        assertEquals(1, effects.scheduleCount);
+
+        // Wall clock jumps forward +30m (only 5m monotonic elapsed) -> premature alarm triggers reconcile
+        clock.mono += 298_000L; // total 300_000ms (5m)
+        clock.epoch += 1_800_000L; // +30m wall clock
+        FocusControl.enforceFocusActionAllowed(store.read("active"), "reconcile", false);
+        JSONObject reconciled = engine.action("reconcile");
+        assertFalse(reconciled.isNull("session"));
+        assertEquals(300_000L, reconciled.getLong("elapsedMs"));
+        assertEquals(2, effects.scheduleCount);
+        assertEquals(1_200_000L, Reminders.remainingCountdownMs(effects.lastScheduledSession, clock.mono()));
+
+        // Wall clock jumps backward -1h while 1m more monotonic time passes -> read detects jump and reschedules
+        clock.mono += 60_000L; // total 360_000ms (6m)
+        clock.epoch -= 3_600_000L; // -1h wall clock
+        JSONObject afterBackJump = engine.action("read");
+        assertEquals(360_000L, afterBackJump.getLong("elapsedMs"));
+        assertEquals(3, effects.scheduleCount);
+        assertEquals(1_140_000L, Reminders.remainingCountdownMs(effects.lastScheduledSession, clock.mono()));
+
+        // Uncheckpointed running session uses monotonic delta in remainingCountdownMs
+        clock.mono += 4_000L;
+        assertEquals(1_136_000L, Reminders.remainingCountdownMs(effects.lastScheduledSession, clock.mono()));
     }
 }

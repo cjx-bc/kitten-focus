@@ -98,9 +98,19 @@ final class Reminders {
         labels.add("帮助与故障恢复");
         return labels;
     }
+    static long remainingCountdownMs(JSONObject s, long nowMono) {
+        if (s == null || !"countdown".equals(s.optString("mode"))) return 0L;
+        long runningDelta = "running".equals(s.optString("state"))
+            ? Math.max(0L, nowMono - s.optLong("anchorMono"))
+            : 0L;
+        long elapsed = s.optLong("elapsedMs") + runningDelta;
+        return Math.max(0L, s.optLong("targetMs") - elapsed);
+    }
+
     static void scheduleFocus(Context c,JSONObject s){
-        if(!s.optString("mode").equals("countdown")||!s.optString("state").equals("running"))return;
-        long remaining=Math.max(0L,s.optLong("targetMs")-s.optLong("elapsedMs"));
+        if(!"countdown".equals(s.optString("mode"))||!"running".equals(s.optString("state")))return;
+        long nowMono=android.os.SystemClock.elapsedRealtime();
+        long remaining=remainingCountdownMs(s,nowMono);
         AlarmManager manager=c.getSystemService(AlarmManager.class);
         if(manager!=null&&exactAllowed(c)){
             try{
@@ -108,7 +118,7 @@ final class Reminders {
                 return;
             }catch(RuntimeException ignored){}
         }
-        long due=s.optLong("anchorMono")+remaining;
+        long due=nowMono+remaining;
         schedule(c,AlarmManager.ELAPSED_REALTIME_WAKEUP,due,focusIntent(c));
     }
     private static void schedule(Context c,int type,long due,PendingIntent intent){AlarmManager manager=c.getSystemService(AlarmManager.class);if(manager==null)return;try{if(exactAllowed(c)){manager.setExactAndAllowWhileIdle(type,due,intent);return;}}catch(SecurityException ignored){}try{manager.setAndAllowWhileIdle(type,due,intent);}catch(SecurityException ignored){}}

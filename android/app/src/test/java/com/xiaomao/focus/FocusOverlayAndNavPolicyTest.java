@@ -251,4 +251,45 @@ public class FocusOverlayAndNavPolicyTest {
         assertFalse(FocusBlockOverlay.shouldUseCompactHeader(FocusBlockOverlay.SubPanel.CONFIRM_FINISH));
         assertFalse(FocusBlockOverlay.shouldUseCompactHeader(FocusBlockOverlay.SubPanel.SAFETY));
     }
+
+    @Test
+    public void dropsStaleAsyncOverlaySnapshotsAndPreventsDuplicateTickLoopsAfterDismiss() {
+        FocusBlockOverlay.LifecycleGate gate = new FocusBlockOverlay.LifecycleGate();
+
+        // Stale async refresh/render before dismiss is discarded once dismissed
+        long preDismissCheck = gate.currentRenderToken();
+        long staleRender = gate.beginRender();
+        assertTrue(gate.isCurrentRender(staleRender));
+        assertFalse(gate.isCurrentRender(preDismissCheck));
+
+        gate.invalidate();
+        assertFalse(gate.isCurrentRender(staleRender));
+        assertFalse(gate.isCurrentRender(preDismissCheck));
+
+        // Rapid close -> reopen keeps only a single active 1s tick loop
+        long firstTick = gate.tryAcquireTick();
+        assertTrue(firstTick > 0L);
+        assertEquals(-1L, gate.tryAcquireTick());
+        assertTrue(gate.isCurrentTick(firstTick));
+
+        gate.invalidate();
+        assertFalse(gate.isCurrentTick(firstTick));
+
+        long reopenedRender = gate.beginRender();
+        assertTrue(gate.isCurrentRender(reopenedRender));
+        assertFalse(gate.isCurrentRender(staleRender));
+
+        long secondTick = gate.tryAcquireTick();
+        assertTrue(secondTick > firstTick);
+        assertFalse(gate.isCurrentTick(firstTick));
+        assertTrue(gate.isCurrentTick(secondTick));
+        assertEquals(-1L, gate.tryAcquireTick());
+
+        // Stale release from firstTick must not stop the active secondTick
+        gate.releaseTick(firstTick);
+        assertTrue(gate.isCurrentTick(secondTick));
+
+        gate.releaseTick(secondTick);
+        assertFalse(gate.isCurrentTick(secondTick));
+    }
 }

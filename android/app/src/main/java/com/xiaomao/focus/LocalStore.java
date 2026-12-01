@@ -15,7 +15,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-final class LocalStore extends SQLiteOpenHelper implements FocusEngine.Store {
+final class LocalStore extends SQLiteOpenHelper implements FocusEngine.Store, LockEngine.Store {
     interface TransactionWork {
         void run() throws JSONException;
     }
@@ -153,7 +153,7 @@ final class LocalStore extends SQLiteOpenHelper implements FocusEngine.Store {
     }
 
     synchronized void finish(JSONObject record) { finish(record, null); }
-    synchronized void finishLock(JSONObject record) throws JSONException {
+    @Override public synchronized void finishLock(JSONObject record) throws JSONException {
         SQLiteDatabase db = getWritableDatabase(); db.beginTransaction();
         try {
             JSONObject history = read("lockHistory"); JSONArray previous = history == null ? new JSONArray() : history.getJSONArray("records");

@@ -34,11 +34,19 @@ public class ReminderReceiver extends BroadcastReceiver {
         return false;
     }
 
+    static boolean handleFocusAlarm(FocusActionDispatcher dispatcher, String action) throws JSONException {
+        if (Reminders.FOCUS_ACTION.equals(action)) {
+            dispatcher.focusAction("reconcile");
+            return true;
+        }
+        return false;
+    }
+
     @Override public void onReceive(Context context,Intent intent){
         PendingResult result=goAsync();new Thread(()->{try{
             FocusControl control=new FocusControl(context);
             String action=intent.getAction();if(Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)){control.restoreLauncher();control.reconcile();Reminders.sync(context);FocusNotificationListener.rebindIfAuthorized(context);}
-            else if(Reminders.FOCUS_ACTION.equals(action))control.focusAction("read");
+            else if(handleFocusAlarm(control::focusAction,action)){}
             else if(Reminders.REST_ACTION.equals(action))control.restAction("read");
             else if(handleNotificationAction(control,action)){CatFocusPlugin.emitJsEvent("sessionChanged","");MainActivity.refreshWindowState(context);}
             else if(Reminders.KEEP_ALIVE_REVIVE_ACTION.equals(action)||Reminders.KEEP_ALIVE_HEARTBEAT_ACTION.equals(action)){
