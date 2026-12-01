@@ -21,6 +21,7 @@ import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -279,6 +280,28 @@ final class Reminders {
         String activeSemesterId = preferences == null ? "" : preferences.optString("activeSemesterId", "");
         SimpleDateFormat dayFormat = new SimpleDateFormat("yyyy-MM-dd", Locale.US);
         SimpleDateFormat timestamp = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm", Locale.US);
+
+        Map<String, JSONObject> semesterById = new HashMap<>();
+        Map<String, Long> semesterStartNoonMs = new HashMap<>();
+        if (semesters != null) {
+            for (int j = 0; j < semesters.length(); j++) {
+                JSONObject candidate = semesters.optJSONObject(j);
+                if (candidate == null) continue;
+                String semId = candidate.optString("id");
+                if (!semesterById.containsKey(semId)) {
+                    semesterById.put(semId, candidate);
+                    try {
+                        semesterStartNoonMs.put(semId, timestamp.parse(candidate.optString("startDate") + "T12:00").getTime());
+                    } catch (Exception ignored) {
+                    }
+                }
+            }
+        }
+        Map<String, Map<String, JSONObject>> eventExceptionMap = indexExceptions(data.optJSONArray("eventExceptions"), "eventId");
+        Map<String, Map<String, JSONObject>> courseExceptionMap = indexExceptions(data.optJSONArray("courseExceptions"), "courseId");
+        Map<String, List<JSONObject>> eventsById = indexSourcesById(events);
+        Map<String, List<JSONObject>> coursesById = indexSourcesById(courses);
+
         Calendar day = Calendar.getInstance();
         day.setTimeInMillis(now);
         day.set(Calendar.HOUR_OF_DAY, 12);
@@ -303,7 +326,7 @@ final class Reminders {
                             || (!event.optString("until").isEmpty() && date.compareTo(event.optString("until")) > 0))) {
                             continue;
                         }
-                        JSONObject exception = findException(data.optJSONArray("eventExceptions"), "eventId", event.optString("id"), date);
+                        JSONObject exception = lookupException(eventExceptionMap, event.optString("id"), date);
                         if (exception != null && exception.optBoolean("cancelled")) continue;
                         String start = textOr(exception, "start", date + rawStart.substring(10));
                         long due = timestamp.parse(start).getTime() - event.optLong("reminderMinutes") * 60000L;
@@ -315,25 +338,20 @@ final class Reminders {
                     }
                 }
             }
-            if (courses != null && semesters != null) {
+            if (courses != null && !semesterById.isEmpty()) {
                 for (int i = 0; i < courses.length(); i++) {
                     try {
                         JSONObject course = courses.getJSONObject(i);
+                        String courseSemesterId = course.optString("semesterId");
                         if (course.isNull("reminderMinutes")
-                            || !course.optString("semesterId").equals(activeSemesterId)
+                            || !courseSemesterId.equals(activeSemesterId)
                             || course.optInt("weekday") != weekday) {
                             continue;
                         }
-                        JSONObject semester = null;
-                        for (int j = 0; j < semesters.length(); j++) {
-                            JSONObject candidate = semesters.optJSONObject(j);
-                            if (candidate != null && candidate.optString("id").equals(course.optString("semesterId"))) {
-                                semester = candidate;
-                                break;
-                            }
-                        }
-                        if (semester == null) continue;
-                        long diff = Math.round((day.getTimeInMillis() - timestamp.parse(semester.optString("startDate") + "T12:00").getTime()) / 86400000.0);
+                        JSONObject semester = semesterById.get(courseSemesterId);
+                        Long startNoonMs = semesterStartNoonMs.get(courseSemesterId);
+                        if (semester == null || startNoonMs == null) continue;
+                        long diff = Math.round((day.getTimeInMillis() - startNoonMs) / 86400000.0);
                         int week = (int) Math.floor(diff / 7.0) + 1;
                         if (week < course.optInt("firstWeek")
                             || week > course.optInt("lastWeek")
@@ -342,7 +360,7 @@ final class Reminders {
                             || (course.optString("parity").equals("even") && week % 2 != 0)) {
                             continue;
                         }
-                        JSONObject exception = findException(data.optJSONArray("courseExceptions"), "courseId", course.optString("id"), date);
+                        JSONObject exception = lookupException(courseExceptionMap, course.optString("id"), date);
                         if (exception != null && exception.optBoolean("cancelled")) continue;
                         JSONArray periods = semester.getJSONArray("periods");
                         int periodIndex = course.optInt("firstPeriod") - 1;
@@ -358,26 +376,35 @@ final class Reminders {
                 }
             }
         }
-        queueMovedExceptions(data, activeSemesterId, now, timestamp, pending);
+        queueMovedExceptions(data, eventsById, coursesById, activeSemesterId, now, timestamp, pending);
         List<PendingAlarm> ordered = new ArrayList<>(pending.values());
         ordered.sort(Comparator.comparingLong(alarm -> alarm.due));
         return ordered;
     }
 
-    private static void queueMovedExceptions(JSONObject data, String activeSemesterId, long now, SimpleDateFormat timestamp, Map<Integer, PendingAlarm> pending) {
+    private static void queueMovedExceptions(
+        JSONObject data,
+        Map<String, List<JSONObject>> eventsById,
+        Map<String, List<JSONObject>> coursesById,
+        String activeSemesterId,
+        long now,
+        SimpleDateFormat timestamp,
+        Map<Integer, PendingAlarm> pending
+    ) {
         for (String type : new String[]{"event", "course"}) {
             JSONArray exceptions = data.optJSONArray(type.equals("event") ? "eventExceptions" : "courseExceptions");
-            JSONArray sources = data.optJSONArray(type.equals("event") ? "events" : "courses");
-            if (exceptions == null || sources == null) continue;
+            Map<String, List<JSONObject>> sourcesById = type.equals("event") ? eventsById : coursesById;
+            if (exceptions == null || sourcesById.isEmpty()) continue;
             for (int i = 0; i < exceptions.length(); i++) {
                 try {
                     JSONObject exception = exceptions.getJSONObject(i);
                     String movedStart = textOr(exception, "start", "");
                     if (exception.optBoolean("cancelled") || movedStart.isEmpty()) continue;
-                    for (int j = 0; j < sources.length(); j++) {
+                    List<JSONObject> matchingSources = sourcesById.get(exception.optString(type + "Id"));
+                    if (matchingSources == null) continue;
+                    for (JSONObject source : matchingSources) {
                         try {
-                            JSONObject source = sources.getJSONObject(j);
-                            if (!source.optString("id").equals(exception.optString(type + "Id")) || source.isNull("reminderMinutes")) continue;
+                            if (source.isNull("reminderMinutes")) continue;
                             if (type.equals("course") && !source.optString("semesterId").equals(activeSemesterId)) continue;
                             long due = timestamp.parse(movedStart).getTime() - source.optLong("reminderMinutes") * 60000L;
                             if (due <= now || due > now + 90L * 86400000L) continue;
@@ -392,7 +419,35 @@ final class Reminders {
         }
     }
 
-    private static JSONObject findException(JSONArray values,String key,String id,String date){if(values!=null)for(int i=0;i<values.length();i++){JSONObject row=values.optJSONObject(i);if(row!=null&&row.optString(key).equals(id)&&row.optString("date").equals(date))return row;}return null;}
+    private static Map<String, Map<String, JSONObject>> indexExceptions(JSONArray values, String key) {
+        Map<String, Map<String, JSONObject>> indexed = new HashMap<>();
+        if (values == null) return indexed;
+        for (int i = 0; i < values.length(); i++) {
+            JSONObject row = values.optJSONObject(i);
+            if (row == null) continue;
+            String id = row.optString(key);
+            String date = row.optString("date");
+            Map<String, JSONObject> byDate = indexed.computeIfAbsent(id, k -> new HashMap<>());
+            byDate.putIfAbsent(date, row);
+        }
+        return indexed;
+    }
+
+    private static JSONObject lookupException(Map<String, Map<String, JSONObject>> indexed, String id, String date) {
+        Map<String, JSONObject> byDate = indexed.get(id);
+        return byDate == null ? null : byDate.get(date);
+    }
+
+    private static Map<String, List<JSONObject>> indexSourcesById(JSONArray sources) {
+        Map<String, List<JSONObject>> indexed = new HashMap<>();
+        if (sources == null) return indexed;
+        for (int i = 0; i < sources.length(); i++) {
+            JSONObject row = sources.optJSONObject(i);
+            if (row == null) continue;
+            indexed.computeIfAbsent(row.optString("id"), k -> new ArrayList<>(1)).add(row);
+        }
+        return indexed;
+    }
     private static boolean contains(JSONArray values,int value){if(values!=null)for(int i=0;i<values.length();i++)if(values.optInt(i)==value)return true;return false;}
     private static PendingIntent scheduleIntent(Context c,int id,String title,String text){return PendingIntent.getBroadcast(c,id,new Intent(c,ReminderReceiver.class).setAction("com.xiaomao.focus.SCHEDULE").putExtra("id",id).putExtra("title",title).putExtra("text",text),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);}
 }

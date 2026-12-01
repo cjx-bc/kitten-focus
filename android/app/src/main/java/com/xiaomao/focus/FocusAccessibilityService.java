@@ -16,11 +16,74 @@ import android.view.accessibility.AccessibilityNodeInfo;
 import org.json.JSONObject;
 
 public class FocusAccessibilityService extends AccessibilityService {
+    static final int SESSION_UNKNOWN = -1;
+    static final int SESSION_INACTIVE = 0;
+    static final int SESSION_ACTIVE = 1;
+    static final int EVENT_WINDOW_STATE_CHANGED = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED;
+    static final int EVENT_WINDOW_CONTENT_CHANGED = AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED;
+
+    interface EventSink {
+        boolean readActiveSessionFromStore();
+        void handleWindowContentChanged(String pkg);
+        void handleWindowStateChanged(String pkg, String cls);
+    }
+
     private static volatile boolean running;
     private static volatile FocusAccessibilityService instance;
+    private static volatile int activeSessionHint = SESSION_UNKNOWN;
     private final Handler expiry = new Handler(Looper.getMainLooper());
     private final Handler pullbackHandler = new Handler(Looper.getMainLooper());
     private Runnable pullbackPulseTask;
+    private FocusControl cachedControl;
+    private AndroidAntiCloseSystem cachedAntiClose;
+
+    static void setActiveSession(boolean active) {
+        activeSessionHint = active ? SESSION_ACTIVE : SESSION_INACTIVE;
+    }
+
+    static void resetActiveSessionForTest() {
+        activeSessionHint = SESSION_UNKNOWN;
+    }
+
+    static boolean isSessionKnownIdle() {
+        return activeSessionHint == SESSION_INACTIVE;
+    }
+
+    static boolean dispatchWindowEvent(int eventType, String pkg, String cls, EventSink sink) {
+        if (sink == null || pkg == null || pkg.isEmpty()) return false;
+        if (eventType != EVENT_WINDOW_STATE_CHANGED && eventType != EVENT_WINDOW_CONTENT_CHANGED) return false;
+        int hint = activeSessionHint;
+        if (hint == SESSION_INACTIVE) return false;
+        if (hint == SESSION_UNKNOWN) {
+            boolean active = sink.readActiveSessionFromStore();
+            setActiveSession(active);
+            if (!active) return false;
+        }
+        if (eventType == EVENT_WINDOW_CONTENT_CHANGED) {
+            sink.handleWindowContentChanged(pkg);
+            return true;
+        }
+        sink.handleWindowStateChanged(pkg, cls == null ? "" : cls);
+        return true;
+    }
+
+    private FocusControl control() {
+        FocusControl existing = cachedControl;
+        if (existing == null) {
+            existing = new FocusControl(this);
+            cachedControl = existing;
+        }
+        return existing;
+    }
+
+    private AndroidAntiCloseSystem antiCloseSystem() {
+        AndroidAntiCloseSystem existing = cachedAntiClose;
+        if (existing == null) {
+            existing = new AndroidAntiCloseSystem(this, null);
+            cachedAntiClose = existing;
+        }
+        return existing;
+    }
 
     static Context serviceContext() {
         FocusAccessibilityService service = instance;
@@ -52,7 +115,7 @@ public class FocusAccessibilityService extends AccessibilityService {
     static boolean connected() { return running; }
     static AccessibilityNodeInfo activeSystemRoot(String pkg) {
         FocusAccessibilityService service = instance;
-        if (service == null || !running || !new AndroidAntiCloseSystem(service, null).systemSurface(pkg)) return null;
+        if (service == null || !running || !service.antiCloseSystem().systemSurface(pkg)) return null;
         AccessibilityNodeInfo root = service.getRootInActiveWindow();
         if (root != null && (root.getPackageName() == null || !pkg.contentEquals(root.getPackageName()))) { root.recycle(); return null; }
         return root;
@@ -75,7 +138,7 @@ public class FocusAccessibilityService extends AccessibilityService {
         if (service == null || !running) return false;
         String reason = pullbackReason(target);
         try {
-            JSONObject obs = new FocusControl(service).observeSessionState();
+            JSONObject obs = service.control().observeSessionState();
             FocusBlockOverlay.showGuardPullback(service, obs, reason);
         } catch (Exception ignored) { }
         cancelPullbackPulse();
@@ -97,7 +160,7 @@ public class FocusAccessibilityService extends AccessibilityService {
                 }
                 remaining[0]--;
                 try {
-                    JSONObject obs = new FocusControl(service).observeSessionState();
+                    JSONObject obs = service.control().observeSessionState();
                     if (ControlSession.from(obs) == null) {
                         service.pullbackPulseTask = null;
                         return;
@@ -116,14 +179,31 @@ public class FocusAccessibilityService extends AccessibilityService {
     }
     private final BroadcastReceiver changes = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
-            if (intent != null && Intent.ACTION_USER_PRESENT.equals(intent.getAction())) enforceForeground(false);
-            else FocusProtection.invalidateNecessary();
+            if (intent == null) return;
+            String action = intent.getAction();
+            if (Intent.ACTION_SCREEN_OFF.equals(action)) {
+                FocusBlockOverlay.onScreenOff();
+                UsageAppMonitor.onScreenOff();
+            } else if (Intent.ACTION_SCREEN_ON.equals(action)) {
+                UsageAppMonitor.onScreenActive();
+                FocusBlockOverlay.onScreenActive(context);
+            } else if (Intent.ACTION_USER_PRESENT.equals(action)) {
+                UsageAppMonitor.onScreenActive();
+                FocusBlockOverlay.onScreenActive(context);
+                if (!isSessionKnownIdle()) {
+                    enforceForeground(false);
+                }
+            } else {
+                FocusProtection.invalidateNecessary();
+            }
         }
     };
     @Override public void onCreate() {
         super.onCreate();
         IntentFilter filter = new IntentFilter(Intent.ACTION_INPUT_METHOD_CHANGED);
         filter.addAction(Intent.ACTION_USER_PRESENT);
+        filter.addAction(Intent.ACTION_SCREEN_OFF);
+        filter.addAction(Intent.ACTION_SCREEN_ON);
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(changes, filter, Context.RECEIVER_NOT_EXPORTED);
         else registerReceiver(changes, filter);
     }
@@ -133,8 +213,11 @@ public class FocusAccessibilityService extends AccessibilityService {
         running = true;
         FocusProtection.executionSucceeded();
         FocusProtection.invalidateNecessary();
+        UsageAppMonitor.onAccessibilityStateChanged(true);
         try {
-            if (LocalStore.get(this).read("active") != null) {
+            boolean hasActive = LocalStore.get(this).read("active") != null;
+            setActiveSession(hasActive);
+            if (hasActive) {
                 FocusKeepAliveService.ensureStarted(this);
                 FocusNotificationListener.rebindIfAuthorized(this);
             }
@@ -150,6 +233,7 @@ public class FocusAccessibilityService extends AccessibilityService {
     }
     @Override public boolean onUnbind(Intent intent) {
         expiry.removeCallbacks(enforce); cancelPullbackPulse(); instance = null; running = false;
+        UsageAppMonitor.onAccessibilityStateChanged(false);
         FocusBlockOverlay.onAccessibilityDisconnected(this);
         handleAccessibilityRevokedOnUnbind(getApplicationContext());
         // Return false so Android invokes onServiceConnected() on subsequent rebinds
@@ -161,6 +245,9 @@ public class FocusAccessibilityService extends AccessibilityService {
         cancelPullbackPulse();
         instance = null;
         running = false;
+        cachedControl = null;
+        cachedAntiClose = null;
+        UsageAppMonitor.onAccessibilityStateChanged(false);
         FocusBlockOverlay.onAccessibilityDisconnected(this);
         try { unregisterReceiver(changes); } catch (IllegalArgumentException ignored) { }
         super.onDestroy();
@@ -180,24 +267,47 @@ public class FocusAccessibilityService extends AccessibilityService {
             } catch (Exception ignored) { }
         }, "cat-focus-a11y-unbind").start();
     }
+    private final EventSink eventSink = new EventSink() {
+        @Override
+        public boolean readActiveSessionFromStore() {
+            try {
+                return LocalStore.get(FocusAccessibilityService.this).read("active") != null;
+            } catch (Exception ignored) {
+                return false;
+            }
+        }
+
+        @Override
+        public void handleWindowContentChanged(String pkg) {
+            if (foregroundPackage.contentEquals(pkg) && AntiCloseWindow.candidateClass(foregroundClass)
+                && antiCloseSystem().systemSurface(foregroundPackage)) {
+                try {
+                    control().antiCloseWindow(foregroundPackage, foregroundClass);
+                } catch (Exception ignored) { }
+            }
+        }
+
+        @Override
+        public void handleWindowStateChanged(String pkg, String cls) {
+            foregroundPackage = pkg;
+            foregroundClass = cls;
+            if (!FocusProtection.isTransientOverlayPackage(FocusAccessibilityService.this, foregroundPackage)) {
+                lastAppPackage = foregroundPackage;
+                lastAppClass = foregroundClass;
+            }
+            enforceForeground(true);
+        }
+    };
+
     @Override public void onInterrupt() { }
     @Override public void onAccessibilityEvent(AccessibilityEvent event) {
-        if (event == null || event.getPackageName() == null) return;
-        if (event.getEventType() == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
-            if (foregroundPackage.contentEquals(event.getPackageName()) && AntiCloseWindow.candidateClass(foregroundClass)
-                && new AndroidAntiCloseSystem(this, null).systemSurface(foregroundPackage)) try {
-                new FocusControl(this).antiCloseWindow(foregroundPackage, foregroundClass);
-            } catch (Exception ignored) { }
-            return;
-        }
-        if (event.getEventType() != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return;
-        foregroundPackage = event.getPackageName().toString();
-        foregroundClass = event.getClassName() == null ? "" : event.getClassName().toString();
-        if (!FocusProtection.isTransientOverlayPackage(this, foregroundPackage)) {
-            lastAppPackage = foregroundPackage;
-            lastAppClass = foregroundClass;
-        }
-        enforceForeground(true);
+        if (event == null || isSessionKnownIdle()) return;
+        int eventType = event.getEventType();
+        if (eventType != EVENT_WINDOW_STATE_CHANGED && eventType != EVENT_WINDOW_CONTENT_CHANGED) return;
+        CharSequence pkgSeq = event.getPackageName();
+        if (pkgSeq == null) return;
+        CharSequence clsSeq = event.getClassName();
+        dispatchWindowEvent(eventType, pkgSeq.toString(), clsSeq == null ? "" : clsSeq.toString(), eventSink);
     }
     static String resolveTargetPackage(String eventPackage, String lastAppPackage, String activeWindowPackage,
             boolean fromEvent, boolean eventTransient, boolean activeTransient) {
@@ -229,14 +339,17 @@ public class FocusAccessibilityService extends AccessibilityService {
     private void enforceForeground(boolean fromEvent) {
         expiry.removeCallbacks(enforce);
         try {
-            FocusControl control = new FocusControl(this);
-            if (fromEvent && control.antiCloseWindow(foregroundPackage, foregroundClass)) return;
-            if (fromEvent && control.navigationWindow(foregroundPackage, foregroundClass)) return;
-            JSONObject observation = control.observeSessionState();
+            boolean[] handledByGuard = new boolean[1];
+            JSONObject observation = control().observeForAccessibility(fromEvent, foregroundPackage, foregroundClass, handledByGuard);
+            if (handledByGuard[0]) return;
             String owner = observation.optString("owner");
             JSONObject session = ControlSession.from(observation);
-            boolean hasActive = ("focus".equals(owner) || "lock".equals(owner)) && !observation.optBoolean("needsReconcile") && session != null;
+            boolean needsReconcile = observation.optBoolean("needsReconcile");
+            boolean hasActive = ("focus".equals(owner) || "lock".equals(owner)) && !needsReconcile && session != null;
             if (!hasActive) {
+                if (session == null && !needsReconcile) {
+                    setActiveSession(false);
+                }
                 FocusBlockOverlay.dismiss();
                 return;
             }

@@ -16,12 +16,20 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.ScrollView;
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.Executor;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 import androidx.activity.ComponentActivity;
 import androidx.activity.OnBackPressedCallback;
 import androidx.core.content.ContextCompat;
 import org.json.JSONObject;
-import java.util.Locale;
 
 /** The ordinary application restriction screen. All exits return to the owning focus. */
 public class FocusBlockActivity extends ComponentActivity {
@@ -60,21 +68,238 @@ public class FocusBlockActivity extends ComponentActivity {
         }
     }
 
+    interface BlockBackend {
+        JSONObject observeSessionState() throws Exception;
+        boolean shouldBlock(JSONObject observation, String pkg) throws Exception;
+        String resolveAppLabel(String pkg);
+        JSONObject grantTemporaryAccess(JSONObject request) throws Exception;
+    }
+
+    static final class RenderState {
+        final boolean shouldFinish;
+        final String sessionId;
+        final String title;
+        final String clockText;
+        final float clockSizeSp;
+        final String stateText;
+        final boolean showTemporary;
+        final boolean temporaryEnabled;
+        final String blockedLabel;
+        final int remainingUses;
+
+        RenderState(
+            boolean shouldFinish,
+            String sessionId,
+            String title,
+            String clockText,
+            float clockSizeSp,
+            String stateText,
+            boolean showTemporary,
+            boolean temporaryEnabled,
+            String blockedLabel,
+            int remainingUses
+        ) {
+            this.shouldFinish = shouldFinish;
+            this.sessionId = sessionId;
+            this.title = title;
+            this.clockText = clockText;
+            this.clockSizeSp = clockSizeSp;
+            this.stateText = stateText;
+            this.showTemporary = showTemporary;
+            this.temporaryEnabled = temporaryEnabled;
+            this.blockedLabel = blockedLabel;
+            this.remainingUses = remainingUses;
+        }
+
+        static RenderState finishState() {
+            return new RenderState(true, "", "", "", 52f, "", false, false, "", 0);
+        }
+    }
+
+    static final class GrantOutcome {
+        final String status;
+        final String reason;
+        final String currentTargetLabel;
+        final String requestedTargetLabel;
+        final String errorMessage;
+
+        GrantOutcome(String status, String reason, String currentTargetLabel, String requestedTargetLabel, String errorMessage) {
+            this.status = status;
+            this.reason = reason;
+            this.currentTargetLabel = currentTargetLabel;
+            this.requestedTargetLabel = requestedTargetLabel;
+            this.errorMessage = errorMessage;
+        }
+    }
+
+    static RenderState buildRenderState(String blockedPkg, BlockBackend backend, boolean granting) {
+        try {
+            JSONObject observation = backend.observeSessionState();
+            JSONObject snapshot = observation.getJSONObject("lock".equals(observation.optString("owner")) ? "lock" : "focus");
+            JSONObject session = snapshot.optJSONObject("session");
+            JSONObject protection = session == null ? null : session.optJSONObject("protection");
+            if (protection == null || !protection.optBoolean("study") || protection.optBoolean("applicationsWithdrawn") || observation.optBoolean("needsReconcile")) {
+                return RenderState.finishState();
+            }
+            if (blockedPkg != null && !blockedPkg.isEmpty() && !backend.shouldBlock(observation, blockedPkg)) {
+                return RenderState.finishState();
+            }
+            String sessionId = session.optString("id");
+            JSONObject grant = session.optJSONObject("temporaryAccess");
+            boolean strict = session.optBoolean("strictMode") && "countdown".equals(session.optString("mode"));
+            boolean lock = LockEngine.owns(session);
+            boolean tempAllowed = protection.optBoolean("temporaryAccessAllowed", true);
+            int remaining = grant == null ? 3 : grant.optInt("remainingUses");
+            boolean showTemp = !(strict || lock || !tempAllowed);
+            boolean canTemp = !granting && remaining > 0 && blockedPkg != null && !blockedPkg.isEmpty();
+            String label = (blockedPkg == null || blockedPkg.isEmpty()) ? "" : backend.resolveAppLabel(blockedPkg);
+            long elapsed = snapshot.optLong("elapsedMs");
+            long ms = lock ? snapshot.optLong("remainingMs")
+                : "countdown".equals(session.optString("mode")) ? Math.max(0L, session.optLong("targetMs") - elapsed) : elapsed;
+            String formatted = formatClock(ms);
+            float clockSizeSp = formatted.length() > 5 ? 40f : 52f;
+            String description = lock
+                ? (strict ? "严格锁机保护中 · 到期自动结束" : "普通锁机保护中 · 可返回确认解除")
+                : (strict ? "严格倒计时 · 不可临时放行"
+                    : ("paused".equals(session.optString("state")) ? "计时已暂停 · 应用限制继续" : "本轮学霸模式保护中"));
+            if (!strict && grant != null && grant.optLong("remainingMs") > 0L) {
+                description += "\n正在放行 " + grant.optString("targetLabel") + " · 剩余 " + (grant.optLong("remainingMs") + 999L) / 1000L + " 秒";
+            }
+            return new RenderState(
+                false,
+                sessionId,
+                session.optString("title"),
+                formatted,
+                clockSizeSp,
+                description,
+                showTemp,
+                canTemp,
+                label,
+                remaining
+            );
+        } catch (Exception error) {
+            return RenderState.finishState();
+        }
+    }
+
+    static void refreshAsync(
+        Executor ioExecutor,
+        Executor uiExecutor,
+        long token,
+        Supplier<Long> currentToken,
+        String blockedPkg,
+        BlockBackend backend,
+        Consumer<RenderState> onResult
+    ) {
+        if (ioExecutor == null || uiExecutor == null || backend == null || onResult == null) return;
+        ioExecutor.execute(() -> {
+            if (currentToken != null && currentToken.get() != token) return;
+            RenderState state = buildRenderState(blockedPkg, backend, false);
+            if (currentToken != null && currentToken.get() != token) return;
+            uiExecutor.execute(() -> {
+                if (currentToken != null && currentToken.get() != token) return;
+                onResult.accept(state);
+            });
+        });
+    }
+
+    static void grantAsync(
+        Executor ioExecutor,
+        Executor uiExecutor,
+        String sessionId,
+        String targetPkg,
+        int minutes,
+        String requestId,
+        boolean confirmed,
+        BlockBackend backend,
+        Consumer<GrantOutcome> onResult
+    ) {
+        if (ioExecutor == null || uiExecutor == null || backend == null || onResult == null) return;
+        ioExecutor.execute(() -> {
+            GrantOutcome outcome;
+            try {
+                JSONObject result = backend.grantTemporaryAccess(
+                    new JSONObject()
+                        .put("sessionId", sessionId)
+                        .put("targetPackage", targetPkg)
+                        .put("durationMinutes", minutes)
+                        .put("requestId", requestId)
+                        .put("replaceConfirmed", confirmed)
+                );
+                String status = result.optString("status");
+                String currentTargetLabel = "";
+                String requestedTargetLabel = "";
+                if ("confirmation-required".equals(status)) {
+                    JSONObject current = result.getJSONObject("state");
+                    currentTargetLabel = current.optString("targetLabel");
+                    requestedTargetLabel = backend.resolveAppLabel(targetPkg);
+                }
+                outcome = new GrantOutcome(status, result.optString("reason"), currentTargetLabel, requestedTargetLabel, null);
+            } catch (Exception error) {
+                outcome = new GrantOutcome("error", "", "", "", error.getMessage());
+            }
+            final GrantOutcome finalOutcome = outcome;
+            uiExecutor.execute(() -> onResult.accept(finalOutcome));
+        });
+    }
+
+    private static final ExecutorService IO_EXECUTOR = Executors.newSingleThreadExecutor(r -> {
+        Thread thread = new Thread(r, "cat-focus-block-io");
+        thread.setDaemon(true);
+        return thread;
+    });
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final DialogSlot dialogSlot = new DialogSlot();
+    private final AtomicLong renderGen = new AtomicLong(0L);
+    private final Map<String, String> appLabelCache = new HashMap<>();
+    private FocusControl cachedControl;
     static final String TARGET_PACKAGE = "blockedPackage";
     private TextView title, time, state;
     private Button temporary;
-    private String blockedPackage = "", sessionId = "";
+    private String blockedPackage = "", blockedAppLabel = "", sessionId = "";
     private boolean granting;
     private static volatile boolean visible;
+
+    private FocusControl control() {
+        FocusControl existing = cachedControl;
+        if (existing == null) {
+            existing = new FocusControl(this);
+            cachedControl = existing;
+        }
+        return existing;
+    }
+
+    private final BlockBackend androidBackend = new BlockBackend() {
+        @Override
+        public JSONObject observeSessionState() throws Exception {
+            return control().observeSessionState();
+        }
+
+        @Override
+        public boolean shouldBlock(JSONObject observation, String pkg) throws Exception {
+            return FocusProtection.shouldBlock(FocusBlockActivity.this, observation, pkg, "");
+        }
+
+        @Override
+        public String resolveAppLabel(String pkg) {
+            return appLabel(pkg);
+        }
+
+        @Override
+        public JSONObject grantTemporaryAccess(JSONObject request) throws Exception {
+            return control().grantTemporaryAccess(request);
+        }
+    };
 
     static boolean isVisible() { return visible; }
     private final BroadcastReceiver recovery = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) { render(); }
     };
     private final Runnable refresh = new Runnable() {
-        @Override public void run() { render(); handler.postDelayed(this, 500); }
+        @Override public void run() {
+            if (!visible || isFinishing() || isDestroyed()) return;
+            render();
+        }
     };
     @Override public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -150,15 +375,20 @@ public class FocusBlockActivity extends ComponentActivity {
         super.onNewIntent(intent); setIntent(intent);
         blockedPackage = intent == null ? "" : intent.getStringExtra(TARGET_PACKAGE);
         if (blockedPackage == null) blockedPackage = "";
+        blockedAppLabel = "";
         render();
     }
     @Override public void finish() {
+        renderGen.incrementAndGet();
+        handler.removeCallbacks(refresh);
         dialogSlot.dismiss();
         super.finish();
     }
     @Override protected void onDestroy() {
+        renderGen.incrementAndGet();
         handler.removeCallbacks(refresh);
         dialogSlot.dismiss();
+        cachedControl = null;
         super.onDestroy();
     }
     private void showTrackedDialog(AlertDialog.Builder builder) {
@@ -184,38 +414,36 @@ public class FocusBlockActivity extends ComponentActivity {
     }
     @Override protected void onStop() { unregisterReceiver(recovery); super.onStop(); }
     @Override protected void onResume() { super.onResume(); visible = true; FocusBlockOverlay.dismiss(); handler.post(refresh); }
-    @Override protected void onPause() { visible = false; handler.removeCallbacks(refresh); super.onPause(); }
+    @Override protected void onPause() { visible = false; renderGen.incrementAndGet(); handler.removeCallbacks(refresh); super.onPause(); }
     private void render() {
-        try {
-            JSONObject observation = new FocusControl(this).observeSessionState();
-            JSONObject snapshot = observation.getJSONObject("lock".equals(observation.optString("owner")) ? "lock" : "focus");
-            JSONObject session = snapshot.optJSONObject("session");
-            JSONObject protection = session == null ? null : session.optJSONObject("protection");
-            if (protection == null || !protection.optBoolean("study") || protection.optBoolean("applicationsWithdrawn") || observation.optBoolean("needsReconcile")) { finish(); return; }
-            if (!blockedPackage.isEmpty() && !FocusProtection.shouldBlock(this, observation, blockedPackage, "")) { finish(); return; }
-            sessionId = session.optString("id");
-            JSONObject grant = session.optJSONObject("temporaryAccess");
-            boolean strict = session.optBoolean("strictMode") && session.optString("mode").equals("countdown");
-            boolean lock = LockEngine.owns(session);
-            boolean tempAllowed = protection.optBoolean("temporaryAccessAllowed", true);
-            int remaining = grant == null ? 3 : grant.optInt("remainingUses");
-            temporary.setVisibility(strict || lock || !tempAllowed ? android.view.View.GONE : android.view.View.VISIBLE);
-            boolean canTemp = !granting && remaining > 0 && !blockedPackage.isEmpty();
-            temporary.setEnabled(canTemp);
-            temporary.setAlpha(canTemp ? 1f : 0.45f);
-            temporary.setText(getString(R.string.focus_block_temporary_access, appLabel(blockedPackage), remaining));
-            title.setText(session.optString("title"));
-            long elapsed = snapshot.optLong("elapsedMs");
-            long ms = lock ? snapshot.optLong("remainingMs") : session.optString("mode").equals("countdown") ? Math.max(0, session.optLong("targetMs") - elapsed) : elapsed;
-            String formatted = formatClock(ms);
-            time.setTextSize(formatted.length() > 5 ? 40 : 52);
-            time.setText(formatted);
-            String description = lock ? strict ? "严格锁机保护中 · 到期自动结束" : "普通锁机保护中 · 可返回确认解除" : strict ? "严格倒计时 · 不可临时放行" : session.optString("state").equals("paused")
-                ? "计时已暂停 · 应用限制继续" : "本轮学霸模式保护中";
-            if (!strict && grant != null && grant.optLong("remainingMs") > 0)
-                description += "\n正在放行 " + grant.optString("targetLabel") + " · 剩余 " + (grant.optLong("remainingMs") + 999) / 1000 + " 秒";
-            state.setText(description);
-        } catch (Exception error) { finish(); }
+        if (isFinishing() || isDestroyed()) return;
+        handler.removeCallbacks(refresh);
+        final long token = renderGen.incrementAndGet();
+        final String pkgSnapshot = blockedPackage;
+        refreshAsync(IO_EXECUTOR, handler::post, token, renderGen::get, pkgSnapshot, androidBackend, this::applyRenderState);
+    }
+
+    private void applyRenderState(RenderState rendered) {
+        if (isFinishing() || isDestroyed()) return;
+        if (rendered.shouldFinish) {
+            finish();
+            return;
+        }
+        sessionId = rendered.sessionId;
+        blockedAppLabel = rendered.blockedLabel;
+        temporary.setVisibility(rendered.showTemporary ? android.view.View.VISIBLE : android.view.View.GONE);
+        boolean canTemp = !granting && rendered.temporaryEnabled;
+        temporary.setEnabled(canTemp);
+        temporary.setAlpha(canTemp ? 1f : 0.45f);
+        temporary.setText(getString(R.string.focus_block_temporary_access, rendered.blockedLabel, rendered.remainingUses));
+        title.setText(rendered.title);
+        time.setTextSize(rendered.clockSizeSp);
+        time.setText(rendered.clockText);
+        state.setText(rendered.stateText);
+        if (visible && !isFinishing() && !isDestroyed()) {
+            handler.removeCallbacks(refresh);
+            handler.postDelayed(refresh, 500);
+        }
     }
     static String formatClock(long ms) {
         long seconds = Math.max(0L, (ms + 999L) / 1000L);
@@ -224,42 +452,61 @@ public class FocusBlockActivity extends ComponentActivity {
         return String.format(Locale.ROOT, "%02d:%02d", seconds / 60L, seconds % 60L);
     }
     private String appLabel(String packageName) {
-        try { return getPackageManager().getApplicationLabel(getPackageManager().getApplicationInfo(packageName, 0)).toString(); }
-        catch (Exception error) { return packageName; }
+        if (packageName == null || packageName.isEmpty()) return "";
+        synchronized (appLabelCache) {
+            String cached = appLabelCache.get(packageName);
+            if (cached != null) return cached;
+        }
+        String resolved;
+        try {
+            resolved = getPackageManager().getApplicationLabel(getPackageManager().getApplicationInfo(packageName, 0)).toString();
+        } catch (Exception error) {
+            resolved = packageName;
+        }
+        synchronized (appLabelCache) {
+            appLabelCache.put(packageName, resolved);
+        }
+        return resolved;
     }
     private void chooseDuration() {
         if (granting || blockedPackage.isEmpty()) return;
         final String target = blockedPackage, owner = sessionId;
+        final String label = blockedAppLabel.isEmpty() ? target : blockedAppLabel;
         final int[] choice = {0};
         final int[] minutes = {1, 3, 5};
-        showTrackedDialog(new AlertDialog.Builder(this).setTitle("临时打开 " + appLabel(blockedPackage))
+        showTrackedDialog(new AlertDialog.Builder(this).setTitle("临时打开 " + label)
             .setSingleChoiceItems(new String[]{"1 分钟", "3 分钟", "5 分钟"}, 0, (dialog, which) -> choice[0] = which)
             .setNegativeButton("取消", null)
             .setPositiveButton("打开应用", (dialog, which) -> grant(minutes[choice[0]], UUID.randomUUID().toString(), false, target, owner)));
     }
     private void grant(int minutes, String requestId, boolean confirmed, String target, String owner) {
         if (granting) return;
-        granting = true; temporary.setEnabled(false);
-        try {
-            JSONObject result = new FocusControl(this).grantTemporaryAccess(new JSONObject().put("sessionId", owner)
-                .put("targetPackage", target).put("durationMinutes", minutes).put("requestId", requestId)
-                .put("replaceConfirmed", confirmed));
-            String outcome = result.optString("status");
-            if (outcome.equals("granted")) { finish(); return; }
-            if (outcome.equals("confirmation-required")) {
-                JSONObject current = result.getJSONObject("state");
-                showTrackedDialog(new AlertDialog.Builder(this).setTitle("结束上一个临时放行？")
-                    .setMessage("将立即结束 " + current.optString("targetLabel") + " 的放行，然后打开 " + appLabel(target) + "。新放行成功后扣一次。")
-                    .setNegativeButton("取消", null)
-                    .setPositiveButton("结束并打开", (dialog, which) -> grant(minutes, requestId, true, target, owner)));
-            } else {
-                showTrackedDialog(new AlertDialog.Builder(this).setTitle("未能临时打开")
-                    .setMessage(result.optString("reason")).setPositiveButton("知道了", null));
+        granting = true;
+        temporary.setEnabled(false);
+        grantAsync(IO_EXECUTOR, handler::post, owner, target, minutes, requestId, confirmed, androidBackend, outcome -> {
+            try {
+                if (isFinishing() || isDestroyed()) return;
+                if (outcome.errorMessage != null) {
+                    showTrackedDialog(new AlertDialog.Builder(this).setTitle("未能临时打开")
+                        .setMessage("请返回后重试：" + outcome.errorMessage)
+                        .setPositiveButton("知道了", null));
+                } else if ("granted".equals(outcome.status)) {
+                    finish();
+                    return;
+                } else if ("confirmation-required".equals(outcome.status)) {
+                    showTrackedDialog(new AlertDialog.Builder(this).setTitle("结束上一个临时放行？")
+                        .setMessage("将立即结束 " + outcome.currentTargetLabel + " 的放行，然后打开 " + outcome.requestedTargetLabel + "。新放行成功后扣一次。")
+                        .setNegativeButton("取消", null)
+                        .setPositiveButton("结束并打开", (dialog, which) -> grant(minutes, requestId, true, target, owner)));
+                } else {
+                    showTrackedDialog(new AlertDialog.Builder(this).setTitle("未能临时打开")
+                        .setMessage(outcome.reason).setPositiveButton("知道了", null));
+                }
+            } finally {
+                granting = false;
+                if (!isFinishing() && !isDestroyed()) render();
             }
-        } catch (Exception error) {
-            showTrackedDialog(new AlertDialog.Builder(this).setTitle("未能临时打开").setMessage("请返回后重试：" + error.getMessage())
-                .setPositiveButton("知道了", null));
-        } finally { granting = false; if (!isFinishing()) render(); }
+        });
     }
     private void returnToFocus() {
         startActivity(new Intent(this, MainActivity.class).putExtra("returnToFocus", true)

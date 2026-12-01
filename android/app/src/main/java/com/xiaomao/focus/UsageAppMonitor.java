@@ -25,6 +25,62 @@ final class UsageAppMonitor {
     private static final long LAUNCH_DEBOUNCE_MS = 1200L;
     private static final long OVERLAY_FALLBACK_DELAY_MS = 380L;
 
+    enum PollDirective {
+        POLL_ACTIVE,
+        PAUSE_ACCESSIBILITY,
+        PAUSE_SCREEN_OFF,
+        PAUSE_KEYGUARD,
+        STOPPED
+    }
+
+    interface PollScheduler {
+        void postImmediate();
+        void cancelPending();
+    }
+
+    static PollDirective resolvePollDirective(
+        boolean started,
+        boolean accessibilityConnected,
+        boolean interactive,
+        boolean keyguardLocked
+    ) {
+        if (!started) return PollDirective.STOPPED;
+        if (accessibilityConnected) return PollDirective.PAUSE_ACCESSIBILITY;
+        if (!interactive) return PollDirective.PAUSE_SCREEN_OFF;
+        if (keyguardLocked) return PollDirective.PAUSE_KEYGUARD;
+        return PollDirective.POLL_ACTIVE;
+    }
+
+    static void handleAccessibilityStateChange(
+        boolean started,
+        boolean accessibilityConnected,
+        boolean interactive,
+        boolean keyguardLocked,
+        PollScheduler scheduler
+    ) {
+        if (scheduler == null) return;
+        if (resolvePollDirective(started, accessibilityConnected, interactive, keyguardLocked) == PollDirective.POLL_ACTIVE) {
+            scheduler.postImmediate();
+        } else {
+            scheduler.cancelPending();
+        }
+    }
+
+    static void handleScreenStateChange(
+        boolean started,
+        boolean accessibilityConnected,
+        boolean interactive,
+        boolean keyguardLocked,
+        PollScheduler scheduler
+    ) {
+        if (scheduler == null) return;
+        if (resolvePollDirective(started, accessibilityConnected, interactive, keyguardLocked) == PollDirective.POLL_ACTIVE) {
+            scheduler.postImmediate();
+        } else {
+            scheduler.cancelPending();
+        }
+    }
+
     /** Pure event tracker isolated from Android framework dependencies for JVM unit testing. */
     static final class ForegroundTracker {
         static final int FOREGROUND_EVENT = 1; // UsageEvents.Event.MOVE_TO_FOREGROUND / ACTIVITY_RESUMED
@@ -119,6 +175,23 @@ final class UsageAppMonitor {
 
     private static final Runnable TICK = UsageAppMonitor::runTick;
 
+    private static final PollScheduler GATE_SCHEDULER = new PollScheduler() {
+        @Override
+        public void postImmediate() {
+            if (handler != null) {
+                handler.removeCallbacks(TICK);
+                handler.post(TICK);
+            }
+        }
+
+        @Override
+        public void cancelPending() {
+            if (handler != null) {
+                handler.removeCallbacks(TICK);
+            }
+        }
+    };
+
     private UsageAppMonitor() {}
 
     static void start(Context context) {
@@ -137,7 +210,47 @@ final class UsageAppMonitor {
                 lastBlockedMono = 0L;
             }
             handler.removeCallbacks(TICK);
-            handler.post(TICK);
+            if (resolvePollDirective(
+                true,
+                FocusAccessibilityService.connected(),
+                isScreenInteractive(appContext),
+                isKeyguardLocked(appContext)
+            ) == PollDirective.POLL_ACTIVE) {
+                handler.post(TICK);
+            }
+        }
+    }
+
+    static void onAccessibilityStateChanged(boolean connected) {
+        synchronized (GATE) {
+            if (!GATE.isStarted() || appContext == null) return;
+            handleAccessibilityStateChange(
+                true,
+                connected,
+                isScreenInteractive(appContext),
+                isKeyguardLocked(appContext),
+                GATE_SCHEDULER
+            );
+        }
+    }
+
+    static void onScreenOff() {
+        synchronized (GATE) {
+            if (!GATE.isStarted()) return;
+            GATE_SCHEDULER.cancelPending();
+        }
+    }
+
+    static void onScreenActive() {
+        synchronized (GATE) {
+            if (!GATE.isStarted() || appContext == null) return;
+            handleScreenStateChange(
+                true,
+                FocusAccessibilityService.connected(),
+                isScreenInteractive(appContext),
+                isKeyguardLocked(appContext),
+                GATE_SCHEDULER
+            );
         }
     }
 
@@ -186,19 +299,20 @@ final class UsageAppMonitor {
         }
 
         // Accessibility handles instant blocking + navigation/anti-close + key filtering when connected.
-        if (FocusAccessibilityService.connected()) {
-            reschedule(tickGen, IDLE_POLL_MS);
+        // Pause polling until onAccessibilityStateChanged(false) notifies us.
+        boolean interactive = isScreenInteractive(app);
+        boolean keyguardLocked = isKeyguardLocked(app);
+        PollDirective directive = resolvePollDirective(true, FocusAccessibilityService.connected(), interactive, keyguardLocked);
+        if (directive == PollDirective.PAUSE_ACCESSIBILITY) {
+            return;
+        }
+        if (directive == PollDirective.PAUSE_SCREEN_OFF || directive == PollDirective.PAUSE_KEYGUARD) {
+            GATE.dispatchIfActive(tickGen, FocusBlockOverlay::dismiss);
             return;
         }
 
-        boolean unlocked = isInteractiveUnlocked(app);
         boolean usageReady = AppUsageGuard.isReady(app);
-        String preCheck = overlayCleanupAction(unlocked, usageReady, true, true);
-        if ("dismiss".equals(preCheck)) {
-            GATE.dispatchIfActive(tickGen, FocusBlockOverlay::dismiss);
-            reschedule(tickGen, IDLE_POLL_MS);
-            return;
-        }
+        String preCheck = overlayCleanupAction(true, usageReady, true, true);
         if ("keep".equals(preCheck)) {
             reschedule(tickGen, IDLE_POLL_MS);
             return;
@@ -341,10 +455,15 @@ final class UsageAppMonitor {
         }
     }
 
-    private static boolean isInteractiveUnlocked(Context context) {
+    private static boolean isScreenInteractive(Context context) {
+        if (context == null) return false;
         PowerManager power = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
-        if (power != null && !power.isInteractive()) return false;
+        return power == null || power.isInteractive();
+    }
+
+    private static boolean isKeyguardLocked(Context context) {
+        if (context == null) return false;
         KeyguardManager keyguard = (KeyguardManager) context.getSystemService(Context.KEYGUARD_SERVICE);
-        return keyguard == null || !keyguard.isKeyguardLocked();
+        return keyguard != null && keyguard.isKeyguardLocked();
     }
 }

@@ -148,4 +148,81 @@ public class RemindersScheduleTest {
         assertTrue(backend.storedIds.isEmpty());
         assertEquals(Long.valueOf(now + 86_400_000L), backend.refreshDue);
     }
+
+    @Test
+    public void preIndexedCollectionMatchesCourseExceptionsParityCancelledAndMovedSchedules() throws Exception {
+        Calendar base = Calendar.getInstance();
+        base.set(Calendar.HOUR_OF_DAY, 6);
+        base.set(Calendar.MINUTE, 0);
+        base.set(Calendar.SECOND, 0);
+        base.set(Calendar.MILLISECOND, 0);
+        long now = base.getTimeInMillis();
+
+        Calendar tomorrow = (Calendar) base.clone();
+        tomorrow.add(Calendar.DAY_OF_YEAR, 1);
+        String tomorrowDate = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(tomorrow.getTime());
+        int tomorrowWeekday = ((tomorrow.get(Calendar.DAY_OF_WEEK) + 5) % 7) + 1;
+
+        Calendar nextWeekSameDay = (Calendar) tomorrow.clone();
+        nextWeekSameDay.add(Calendar.DAY_OF_YEAR, 7);
+        String nextWeekDate = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(nextWeekSameDay.getTime());
+
+        // Week 1 starts 7 days before tomorrow (so tomorrow is Week 2, even; nextWeekSameDay is Week 3, odd)
+        Calendar week1Day = (Calendar) tomorrow.clone();
+        week1Day.add(Calendar.DAY_OF_YEAR, -7);
+        String semesterStart = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(week1Day.getTime());
+
+        JSONArray semesters = new JSONArray()
+            .put(new JSONObject()
+                .put("id", "sem-1")
+                .put("startDate", semesterStart)
+                .put("weeks", 4)
+                .put("periods", new JSONArray()
+                    .put(new JSONObject().put("start", "09:00"))
+                    .put(new JSONObject().put("start", "14:00"))));
+
+        JSONArray courses = new JSONArray()
+            .put(new JSONObject()
+                .put("id", "c-even")
+                .put("semesterId", "sem-1")
+                .put("title", "线性代数")
+                .put("room", "B201")
+                .put("weekday", tomorrowWeekday)
+                .put("firstPeriod", 1)
+                .put("firstWeek", 1)
+                .put("lastWeek", 4)
+                .put("parity", "even")
+                .put("reminderMinutes", 10))
+            .put(new JSONObject()
+                .put("id", "c-odd")
+                .put("semesterId", "sem-1")
+                .put("title", "大学物理")
+                .put("room", "C302")
+                .put("weekday", tomorrowWeekday)
+                .put("firstPeriod", 2)
+                .put("firstWeek", 1)
+                .put("lastWeek", 4)
+                .put("parity", "odd")
+                .put("reminderMinutes", 10));
+
+        JSONArray courseExceptions = new JSONArray()
+            // Cancel c-even on tomorrowDate
+            .put(new JSONObject().put("courseId", "c-even").put("date", tomorrowDate).put("cancelled", true))
+            // Move c-odd on nextWeekDate to a custom start time
+            .put(new JSONObject().put("courseId", "c-odd").put("date", nextWeekDate).put("start", nextWeekDate + "T16:30").put("title", "大学物理(调课)"));
+
+        JSONObject data = new JSONObject()
+            .put("preferences", new JSONObject().put("activeSemesterId", "sem-1"))
+            .put("semesters", semesters)
+            .put("courses", courses)
+            .put("courseExceptions", courseExceptions);
+
+        List<Reminders.PendingAlarm> alarms = Reminders.collectPendingAlarms(data, now);
+        // c-even is week 2 (tomorrowDate) -> cancelled; week 4 -> 1 alarm
+        // c-odd is week 1 (past) and week 3 (nextWeekDate) -> 1 alarm with moved title "大学物理(调课)"
+        assertEquals(2, alarms.size());
+        assertEquals("大学物理(调课)", alarms.get(0).title);
+        assertEquals("线性代数", alarms.get(1).title);
+        assertTrue(alarms.get(0).due < alarms.get(1).due);
+    }
 }

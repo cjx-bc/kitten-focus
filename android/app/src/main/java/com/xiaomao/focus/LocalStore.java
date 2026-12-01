@@ -35,7 +35,10 @@ final class LocalStore extends SQLiteOpenHelper implements FocusEngine.Store, Lo
     private final Backend sqliteBackend = new Backend() {
         @Override public JSONObject readDoc(String key) throws JSONException { return LocalStore.this.read(key); }
         @Override public void writeDoc(String key, JSONObject value) { LocalStore.this.write(key, value); }
-        @Override public void clearDocuments() { getWritableDatabase().delete("documents", null, null); }
+        @Override public void clearDocuments() {
+            getWritableDatabase().delete("documents", null, null);
+            FocusAccessibilityService.setActiveSession(false);
+        }
         @Override public void upsertRecord(String id, JSONObject record) {
             ContentValues row = new ContentValues();
             row.put("id", id);
@@ -81,7 +84,19 @@ final class LocalStore extends SQLiteOpenHelper implements FocusEngine.Store, Lo
     @Override public void onCreate(SQLiteDatabase db) { db.execSQL("CREATE TABLE documents (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL)"); db.execSQL("CREATE TABLE focus_records (id TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL)"); }
     @Override public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) { }
     @Override public synchronized JSONObject read(String key) throws JSONException { try(Cursor cursor=getReadableDatabase().rawQuery("SELECT value FROM documents WHERE key=?",new String[]{key})) { return cursor.moveToFirst()?new JSONObject(cursor.getString(0)):null; } }
-    @Override public synchronized void write(String key, JSONObject value) { if(value==null){getWritableDatabase().delete("documents","key=?",new String[]{key});return;}ContentValues row=new ContentValues();row.put("key",key);row.put("value",value.toString());getWritableDatabase().insertWithOnConflict("documents",null,row,SQLiteDatabase.CONFLICT_REPLACE); }
+    @Override public synchronized void write(String key, JSONObject value) {
+        if ("active".equals(key)) {
+            FocusAccessibilityService.setActiveSession(value != null);
+        }
+        if (value == null) {
+            getWritableDatabase().delete("documents", "key=?", new String[]{key});
+            return;
+        }
+        ContentValues row = new ContentValues();
+        row.put("key", key);
+        row.put("value", value.toString());
+        getWritableDatabase().insertWithOnConflict("documents", null, row, SQLiteDatabase.CONFLICT_REPLACE);
+    }
 
     static JSONObject copyWithoutRecords(JSONObject data) throws JSONException {
         if (data == null) return null;
