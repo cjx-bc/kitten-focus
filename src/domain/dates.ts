@@ -4,6 +4,11 @@ export function dateKey(value: Date | number = new Date()): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
 }
 export const localDate = (key: string) => new Date(`${key}T12:00:00`)
+export function isValidDateKey(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
+  const parsed = localDate(value)
+  return Number.isFinite(parsed.getTime()) && dateKey(parsed) === value
+}
 export function addDays(key: string, days: number) {
   const d = localDate(key)
   d.setDate(d.getDate() + days)
@@ -152,10 +157,7 @@ export function intervalBuckets(
 export function periodRange(kind: string, anchor: string): [string, string] {
   if (kind !== 'day' && kind !== 'week' && kind !== 'month' && kind !== 'year')
     return ['0000-01-01', '9999-12-31']
-  const safeAnchor =
-    /^\d{4}-\d{2}-\d{2}$/.test(anchor) && Number.isFinite(localDate(anchor).getTime())
-      ? anchor
-      : dateKey()
+  const safeAnchor = isValidDateKey(anchor) ? anchor : dateKey()
   if (kind === 'day') return [safeAnchor, safeAnchor]
   if (kind === 'week') {
     const start = weekStart(safeAnchor)

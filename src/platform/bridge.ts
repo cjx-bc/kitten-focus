@@ -1,5 +1,5 @@
 import { Capacitor } from '@capacitor/core'
-import { openDB } from 'idb'
+import { openDB, type IDBPDatabase } from 'idb'
 import { getCatFocusPlugin } from './catFocusPlugin'
 import type {
   ActiveFocus,
@@ -102,12 +102,32 @@ export const lockDriver = {
     return plugin.lockAction({ action: 'finish', confirmed })
   },
 }
-const database = () =>
-  openDB('xiaomao-focus', 1, {
-    upgrade(db) {
-      db.createObjectStore('kv')
-    },
-  })
+let dbPromise: Promise<IDBPDatabase> | null = null
+const database = (): Promise<IDBPDatabase> => {
+  if (!dbPromise) {
+    const pending = openDB('xiaomao-focus', 1, {
+      upgrade(db) {
+        db.createObjectStore('kv')
+      },
+    })
+      .then((db) => {
+        db.addEventListener?.('close', () => {
+          if (dbPromise === pending) dbPromise = null
+        })
+        db.addEventListener?.('versionchange', () => {
+          if (dbPromise === pending) dbPromise = null
+          db.close?.()
+        })
+        return db
+      })
+      .catch((err) => {
+        if (dbPromise === pending) dbPromise = null
+        throw err
+      })
+    dbPromise = pending
+  }
+  return dbPromise
+}
 let browserSession: ActiveFocus | null = null
 let initialized = false
 const clock = () => ({ epoch: Date.now(), mono: Date.now(), boot: 0 })
@@ -126,10 +146,9 @@ export const repository = {
     return (await db.get('kv', 'data')) || emptyData()
   },
   async save(data: AppData) {
-    const payload = JSON.parse(JSON.stringify(data)) as AppData
-    if (native) return plugin.saveData({ data: payload })
+    if (native) return plugin.saveData({ data })
     const db = await database()
-    await db.put('kv', payload, 'data')
+    await db.put('kv', data, 'data')
   },
   async replace(data: AppData) {
     if (native) return plugin.replaceData({ data })

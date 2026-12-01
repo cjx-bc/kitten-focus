@@ -372,12 +372,22 @@ function sampleEvenly<T extends { animalId?: AnimalId }>(items: readonly T[], li
         return id ? (speciesCounts.get(id) ?? 0) > 1 : true
       })
       for (const missingIdx of missingIndices) {
-        const dropIdx = candidates.pop()
+        let dropIdx: number | undefined
+        while (candidates.length > 0) {
+          const candidate = candidates.pop()!
+          const candidateId = items[candidate]?.animalId
+          if (!candidateId || (speciesCounts.get(candidateId) ?? 0) > 1) {
+            dropIdx = candidate
+            break
+          }
+        }
         if (dropIdx === undefined) break
         const dropId = items[dropIdx]?.animalId
         if (dropId) speciesCounts.set(dropId, (speciesCounts.get(dropId) ?? 1) - 1)
         chosen.delete(dropIdx)
         chosen.add(missingIdx)
+        const addedId = items[missingIdx]?.animalId
+        if (addedId) speciesCounts.set(addedId, (speciesCounts.get(addedId) ?? 0) + 1)
       }
     }
   }
@@ -564,6 +574,12 @@ export function projectPetDomain(input: PetProjectionInput): PetProjection {
     const safeStart = /^\d{4}-\d{2}-\d{2}$/.test(weekStartDate) ? weekStartDate : dateKey(now)
     const dates = Array.from({ length: 7 }, (_, i) => addDays(safeStart, i))
     const dateIndex = new Map(dates.map((d, idx) => [d, idx]))
+    const weekEndDate = dates[6]!
+    const dayPadMs = 86_400_000
+    const parsedMin = Date.parse(`${safeStart}T00:00:00Z`) - dayPadMs
+    const parsedMax = Date.parse(`${weekEndDate}T23:59:59.999Z`) + dayPadMs
+    const minEpoch = Number.isFinite(parsedMin) ? parsedMin : -Infinity
+    const maxEpoch = Number.isFinite(parsedMax) ? parsedMax : Infinity
     const matrix: WeeklyFourColorCell[][] = dates.map((date) =>
       Array.from({ length: 24 }, (_, hour) => ({
         date,
@@ -577,12 +593,14 @@ export function projectPetDomain(input: PetProjectionInput): PetProjection {
     )
 
     for (const record of sortedRecords) {
+      if (record.endedAt <= minEpoch || record.startedAt > maxEpoch) continue
       const zone = record.timeZone || timeZone
       const segs = [...record.segments].sort((a, b) => a.start - b.start)
       const kind: 'manual' | 'early' | 'focus' =
         record.source === 'manual' ? 'manual' : record.status === 'early' ? 'early' : 'focus'
 
       for (const seg of segs) {
+        if (seg.end <= minEpoch || seg.start > maxEpoch) continue
         for (const bucket of intervalBuckets(seg.start, seg.end, zone)) {
           const dayIdx = dateIndex.get(bucket.date)
           if (dayIdx === undefined) continue
@@ -607,6 +625,7 @@ export function projectPetDomain(input: PetProjectionInput): PetProjection {
           }
         }
         for (const [gapStart, gapEnd] of gaps) {
+          if (gapEnd <= minEpoch || gapStart > maxEpoch) continue
           for (const bucket of intervalBuckets(gapStart, gapEnd, zone)) {
             const dayIdx = dateIndex.get(bucket.date)
             if (dayIdx === undefined) continue

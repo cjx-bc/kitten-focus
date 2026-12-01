@@ -6,6 +6,7 @@ import {
   STRICT_SUB_KEYS,
 } from './protectionModules'
 import { validateEvent } from './calendar'
+import { isValidDateKey, weekday } from './dates'
 
 const PET_FIELDS = ['version', 'selectedAnimalId', 'lastSelectedItemId', 'retroCutoffAt'] as const
 const BOOLEAN_PREFERENCES = ['autoRest', 'pomodoroLoop', 'keepScreenOn', 'leaveAppFail'] as const
@@ -374,6 +375,9 @@ export function readBackup(text: string): Backup {
   }
   for (const semester of data.semesters)
     if (
+      typeof semester.startDate !== 'string' ||
+      !isValidDateKey(semester.startDate) ||
+      weekday(semester.startDate) !== 1 ||
       !Number.isInteger(semester.weeks) ||
       semester.weeks < 1 ||
       !Array.isArray(semester.periods) ||
@@ -402,16 +406,22 @@ export function readBackup(text: string): Backup {
       course.firstPeriod > course.lastPeriod
     )
       throw new Error('课程数据损坏')
+  const hasInvalidExceptionTime = (exception: { start?: unknown; end?: unknown }) => {
+    if (exception.start === undefined && exception.end === undefined) return false
+    if (typeof exception.start !== 'string' || typeof exception.end !== 'string') return true
+    return (
+      !Number.isFinite(Date.parse(exception.start)) ||
+      !Number.isFinite(Date.parse(exception.end)) ||
+      exception.end <= exception.start
+    )
+  }
   for (const exception of data.eventExceptions)
     if (
       !exception ||
       typeof exception.eventId !== 'string' ||
       typeof exception.date !== 'string' ||
       typeof exception.cancelled !== 'boolean' ||
-      (exception.start !== undefined &&
-        (!Number.isFinite(Date.parse(exception.start)) ||
-          !exception.end ||
-          exception.end <= exception.start))
+      hasInvalidExceptionTime(exception)
     )
       throw new Error('日程例外数据损坏')
   for (const exception of data.courseExceptions)
@@ -420,10 +430,7 @@ export function readBackup(text: string): Backup {
       typeof exception.courseId !== 'string' ||
       typeof exception.date !== 'string' ||
       typeof exception.cancelled !== 'boolean' ||
-      (exception.start !== undefined &&
-        (!Number.isFinite(Date.parse(exception.start)) ||
-          !exception.end ||
-          exception.end <= exception.start))
+      hasInvalidExceptionTime(exception)
     )
       throw new Error('课程例外数据损坏')
   return {

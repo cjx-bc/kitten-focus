@@ -245,4 +245,63 @@ describe('schema-one companion business backup', () => {
     expect(() => readBackup(text.replace('"retroCutoffAt":100', '"retroCutoffAt":1e400'))).toThrow('伙伴设置损坏')
     expect(readBackup(text).data.pet).toEqual({ ...companionPet, lastSelectedItemId: 'task-1', retroCutoffAt: 100 })
   })
+
+  it('rejects non-Monday or rolled-over semester startDate and invalid exception end timestamps', () => {
+    for (const badStart of ['', 'bad-date', '2026-02-30', '2026-11-03']) {
+      const data = {
+        ...emptyData(),
+        semesters: [
+          {
+            id: 's1',
+            name: '秋季',
+            startDate: badStart,
+            weeks: 16,
+            periods: [{ index: 1, start: '08:00', end: '08:45' }],
+          },
+        ],
+      }
+      expect(() => readBackup(JSON.stringify(backupEnvelope(data)))).toThrow('课表时间设置损坏')
+    }
+
+    for (const badException of [
+      { start: '2026-11-17T09:00', end: 'zzz-invalid' },
+      { start: undefined, end: '2026-11-17T10:00' },
+      { start: '2026-11-17T09:00', end: undefined },
+      { start: '2026-11-17T10:00', end: '2026-11-17T09:00' },
+    ]) {
+      const badEventData = {
+        ...emptyData(),
+        eventExceptions: [{ eventId: 'e1', date: '2026-11-17', cancelled: false, ...badException }],
+      }
+      expect(() => readBackup(JSON.stringify(backupEnvelope(badEventData)))).toThrow('日程例外数据损坏')
+
+      const badCourseData = {
+        ...emptyData(),
+        courseExceptions: [{ courseId: 'c1', date: '2026-11-17', cancelled: false, ...badException }],
+      }
+      expect(() => readBackup(JSON.stringify(backupEnvelope(badCourseData)))).toThrow('课程例外数据损坏')
+    }
+
+    const validData = {
+      ...emptyData(),
+      semesters: [
+        {
+          id: 's1',
+          name: '秋季',
+          startDate: '2026-11-02',
+          weeks: 16,
+          periods: [{ index: 1, start: '08:00', end: '08:45' }],
+        },
+      ],
+      eventExceptions: [
+        { eventId: 'e1', date: '2026-11-17', cancelled: true },
+        { eventId: 'e2', date: '2026-11-18', cancelled: false, start: '2026-11-18T09:00', end: '2026-11-18T10:00' },
+      ],
+      courseExceptions: [
+        { courseId: 'c1', date: '2026-11-17', cancelled: true },
+        { courseId: 'c2', date: '2026-11-18', cancelled: false, start: '2026-11-18T14:00', end: '2026-11-18T15:30' },
+      ],
+    }
+    expect(readBackup(JSON.stringify(backupEnvelope(validData))).data).toEqual(validData)
+  })
 })

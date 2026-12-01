@@ -42,7 +42,7 @@ import {
 import { makeBackup, readBackup } from '../domain/backup'
 import { buildManualFocusRecord } from '../domain/manualBackfill'
 import { validateEvent } from '../domain/calendar'
-import { dateKey, weekday } from '../domain/dates'
+import { dateKey, isValidDateKey, weekday } from '../domain/dates'
 import { waitForDialogClose } from '../components/sheetClose'
 
 export const useApp = defineStore('app', () => {
@@ -123,30 +123,66 @@ export const useApp = defineStore('app', () => {
   const items = computed(() =>
     data.value.items.filter((t) => !t.deleted).sort((a, b) => a.order - b.order),
   )
-  const petProjection = computed(() =>
-    projectPetDomain({
+  const currentDayKey = ref(dateKey())
+  let midnightTimer: ReturnType<typeof setTimeout> | undefined
+  function refreshTodayKey() {
+    const next = dateKey()
+    if (currentDayKey.value !== next) currentDayKey.value = next
+  }
+  function scheduleMidnightRefresh() {
+    clearTimeout(midnightTimer)
+    midnightTimer = undefined
+    if (!ready.value) return
+    const now = new Date()
+    const nextMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 1)
+    const delay = Math.max(1000, nextMidnight.getTime() - now.getTime())
+    midnightTimer = setTimeout(() => {
+      refreshTodayKey()
+      scheduleMidnightRefresh()
+    }, delay)
+  }
+  const petProjection = computed(() => {
+    void currentDayKey.value
+    return projectPetDomain({
       records: data.value.records,
       pet: data.value.pet,
-    }),
-  )
+    })
+  })
   let dataLoaded = false,
     writeQueue: Promise<void> = Promise.resolve(),
     timerHandle: ReturnType<typeof setInterval> | undefined,
     visibilityBound = false,
     toastHandle: ReturnType<typeof setTimeout>,
-    ticking = false
-  function onVisibilityChange() {
-    if (!document.hidden) void tick()
+    ticking = false,
+    tickErrorActive = false
+  function hasActiveSession() {
+    return Boolean(
+      focus.value.session ||
+        rest.value.session?.state === 'running' ||
+        lock.value.session,
+    )
   }
-  function startTicking() {
-    if (!timerHandle) {
-      timerHandle = setInterval(() => {
-        void tick()
-      }, 750)
+  function onVisibilityChange() {
+    if (!document.hidden) {
+      refreshTodayKey()
+      scheduleMidnightRefresh()
+      void tick()
     }
+  }
+  function syncTicking() {
     if (!visibilityBound && typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', onVisibilityChange)
       visibilityBound = true
+    }
+    if (ready.value && hasActiveSession()) {
+      if (!timerHandle) {
+        timerHandle = setInterval(() => {
+          void tick()
+        }, 750)
+      }
+    } else if (timerHandle) {
+      clearInterval(timerHandle)
+      timerHandle = undefined
     }
   }
   let sessionQueue: Promise<unknown> = Promise.resolve()
@@ -203,7 +239,7 @@ export const useApp = defineStore('app', () => {
         const next = structuredClone(data.value)
         next.preferences.whiteNoise = loaded.preferences.whiteNoise
         next.preferences.whiteNoiseVolume = loaded.preferences.whiteNoiseVolume
-        data.value = JSON.parse(JSON.stringify(next)) as AppData
+        data.value = next
       }
     })
   }
@@ -212,15 +248,15 @@ export const useApp = defineStore('app', () => {
     await dataOperation(async () => {
       const next = structuredClone(data.value)
       update(next)
-      const snapshot = JSON.parse(JSON.stringify(next)) as AppData
       try {
-        await repository.save(snapshot)
+        await repository.save(next)
       } catch (e) {
+        tickErrorActive = false
         error.value = '保存失败，请重试：' + String(e)
         throw e
       }
-      data.value = snapshot
-      if (!resolveEffectiveProtection(snapshot.preferences.protection).strict) {
+      data.value = next
+      if (!resolveEffectiveProtection(next.preferences.protection).strict) {
         clearStrictAcknowledged()
       }
       if (error.value.startsWith('保存失败，请重试：')) error.value = ''
@@ -255,16 +291,23 @@ export const useApp = defineStore('app', () => {
   async function tick() {
     if (ticking) return
     ticking = true
+    refreshTodayKey()
     try {
       await sessionOperation(async () => {
         await acceptSnapshot(await focusDriver.action('read'))
         await refreshRest()
         lock.value = await lockDriver.read()
       })
+      if (tickErrorActive) {
+        error.value = ''
+        tickErrorActive = false
+      }
     } catch (e) {
+      tickErrorActive = true
       error.value = String(e)
     } finally {
       ticking = false
+      syncTicking()
     }
   }
   async function init() {
@@ -282,7 +325,7 @@ export const useApp = defineStore('app', () => {
           ...defaultPetData(),
           retroCutoffAt: loaded.records.length > 0 ? Date.now() : null,
         }
-        await repository.save(JSON.parse(JSON.stringify(loaded)) as AppData)
+        await repository.save(loaded)
       }
       data.value = loaded
       dataLoaded = true
@@ -293,12 +336,15 @@ export const useApp = defineStore('app', () => {
       ])
       await tick()
       ready.value = true
-      startTicking()
+      refreshTodayKey()
+      scheduleMidnightRefresh()
+      syncTicking()
       await syncReminders().catch((e) => {
         console.warn('syncReminders failed during init', e)
         notify('提醒同步未完成，请稍后在设置中重试')
       })
     } catch (e) {
+      tickErrorActive = false
       error.value = '本地数据读取失败：' + String(e)
     }
   }
@@ -322,6 +368,38 @@ export const useApp = defineStore('app', () => {
     requestedMode?: ActiveFocus['mode'],
     requestedMinutes?: number,
   ) {
+    if (!dataLoaded) throw new Error('本地数据尚未安全加载，请先恢复升级副本')
+    await writeQueue
+    const initialData = data.value
+    const initialItem =
+      item && initialData.items.find((candidate) => candidate.id === item.id && !candidate.deleted)
+    if (item && !initialItem) throw new Error('该待办已删除或尚未保存')
+    const initialMode = requestedMode ?? initialItem?.mode ?? 'countdown'
+    const initialMinutes = requestedMinutes ?? initialItem?.minutes ?? initialData.preferences.defaultMinutes
+    if (!Number.isFinite(initialMinutes) || initialMinutes <= 0 || !Number.isInteger(initialMinutes))
+      throw new Error('请填写正整数分钟')
+    if (focus.value.session) throw new Error('已有一条未结束的专注，请先返回或结束它')
+    if (lock.value.session) throw new Error('已有锁机正在进行，请先返回锁机处理')
+    if (rest.value.session?.state === 'running') throw new Error('请先退出休息，再开始新的专注')
+
+    const initialProtection = initialData.preferences.protection
+      ? resolveEffectiveProtection(initialData.preferences.protection)
+      : undefined
+    let promptedStrict = false
+    if (initialProtection?.strict && initialMode === 'countdown' && !strictAcknowledged.value) {
+      if (strictConfirmation.value) throw new Error('请先确认当前严格倒计时弹窗')
+      const accepted = await new Promise<boolean>((resolve) => {
+        resolveStrictConfirmation = resolve
+        strictConfirmation.value = {
+          title: initialItem?.title || '自由专注',
+          minutes: initialMinutes,
+        }
+      })
+      if (!accepted) throw new Error('已取消开始专注')
+      await waitForDialogClose()
+      promptedStrict = true
+    }
+
     return sessionOperation(async () => {
       if (!dataLoaded) throw new Error('本地数据尚未安全加载，请先恢复升级副本')
       if (focus.value.session) throw new Error('已有一条未结束的专注，请先返回或结束它')
@@ -330,6 +408,8 @@ export const useApp = defineStore('app', () => {
       if (rest.value.session?.state === 'running') throw new Error('请先退出休息，再开始新的专注')
       await writeQueue
       const startingData = data.value
+      if (promptedStrict && startingData !== initialData)
+        throw new Error('专注配置已变化，请重新开始')
       const savedItem = item && startingData.items.find((candidate) => candidate.id === item.id && !candidate.deleted)
       if (item && !savedItem) throw new Error('该待办已删除或尚未保存')
       const mode = requestedMode ?? savedItem?.mode ?? 'countdown'
@@ -341,20 +421,10 @@ export const useApp = defineStore('app', () => {
         ? resolveEffectiveProtection(startingData.preferences.protection)
         : undefined
       if (protection?.strict && mode === 'countdown') {
-        if (strictAcknowledged.value) {
-          strictModeConfirmed = true
-        } else {
-          const accepted = await new Promise<boolean>((resolve) => {
-            resolveStrictConfirmation = resolve
-            strictConfirmation.value = {
-              title: savedItem?.title || '自由专注',
-              minutes,
-            }
-          })
-          if (!accepted) throw new Error('已取消开始专注')
-          await waitForDialogClose()
-          strictModeConfirmed = true
+        if (!strictAcknowledged.value && !promptedStrict) {
+          throw new Error('请先确认严格倒计时：开始后不能暂停、取消或提前结束')
         }
+        strictModeConfirmed = true
       }
       const theme = startingData.themes.find((t) => t.id === savedItem?.themeId),
         now = Date.now(),
@@ -401,6 +471,7 @@ export const useApp = defineStore('app', () => {
       clearWhiteNoiseNoisyPause()
       await acceptSnapshot(snapshot)
       rest.value = { session: null, remainingMs: 0 }
+      syncTicking()
     })
   }
   async function action(action: 'pause' | 'resume' | 'finish' | 'cancel') {
@@ -409,6 +480,7 @@ export const useApp = defineStore('app', () => {
       if (action === 'cancel') lastResult.value = undefined
       await acceptSnapshot(snapshot)
       await refreshRest()
+      syncTicking()
     })
   }
   function dismissResult() {
@@ -431,12 +503,13 @@ export const useApp = defineStore('app', () => {
     endTime: string
     note?: string
   }) {
-    const record = buildManualFocusRecord({
-      ...input,
-      items: data.value.items,
-      themes: data.value.themes,
-    })
+    let record!: ReturnType<typeof buildManualFocusRecord>
     await mutate((d) => {
+      record = buildManualFocusRecord({
+        ...input,
+        items: d.items,
+        themes: d.themes,
+      })
       d.records.push(record)
     })
     return record
@@ -471,12 +544,14 @@ export const useApp = defineStore('app', () => {
       if (focus.value.session) throw new Error('请先结束当前专注')
       if (!lastResult.value) throw new Error('没有可用于休息的专注记录')
       rest.value = await restDriver.start(lastResult.value)
+      syncTicking()
     })
   }
   async function exitRest() {
     return sessionOperation(async () => {
       rest.value = await restDriver.exit()
       lastResult.value = undefined
+      syncTicking()
     })
   }
   async function startLock(configurationId: string, strictLockConfirmed = false, confirmedData?: AppData) {
@@ -489,11 +564,13 @@ export const useApp = defineStore('app', () => {
         if (confirmedData && confirmedData !== data.value) throw new Error('锁机配置已变化，请重新确认')
         return lockDriver.start(configurationId, strictLockConfirmed)
       })
+      syncTicking()
     })
   }
   async function finishLock(confirmed: boolean) {
     return sessionOperation(async () => {
       lock.value = await lockDriver.finish(confirmed)
+      syncTicking()
     })
   }
   function nextThemeOrder(d: AppData) {
@@ -715,21 +792,22 @@ export const useApp = defineStore('app', () => {
     })
   }
   async function saveSemester(semester: Semester) {
-    if (!semester.name.trim()) throw new Error('请填写学期名称')
-    if (weekday(semester.startDate) !== 1) throw new Error('第一周需要从周一开始')
-    if (!Number.isInteger(semester.weeks) || semester.weeks < 1 || semester.weeks > 104)
-      throw new Error('教学周数需要在 1–104 之间')
-    if (!semester.periods.length || semester.periods.some((p) => p.end <= p.start))
-      throw new Error('每节课的结束时间需要晚于开始时间')
-    if (
-      data.value.courses.some(
-        (c) =>
-          c.semesterId === semester.id &&
-          (c.lastWeek > semester.weeks || c.lastPeriod > semester.periods.length),
-      )
-    )
-      throw new Error('已有课程超出新的周数或节次，请先调整课程')
     await mutate((d) => {
+      if (!semester.name.trim()) throw new Error('请填写学期名称')
+      if (!isValidDateKey(semester.startDate) || weekday(semester.startDate) !== 1)
+        throw new Error('第一周需要从周一开始')
+      if (!Number.isInteger(semester.weeks) || semester.weeks < 1 || semester.weeks > 104)
+        throw new Error('教学周数需要在 1–104 之间')
+      if (!semester.periods.length || semester.periods.some((p) => p.end <= p.start))
+        throw new Error('每节课的结束时间需要晚于开始时间')
+      if (
+        d.courses.some(
+          (c) =>
+            c.semesterId === semester.id &&
+            (c.lastWeek > semester.weeks || c.lastPeriod > semester.periods.length),
+        )
+      )
+        throw new Error('已有课程超出新的周数或节次，请先调整课程')
       const i = d.semesters.findIndex((s) => s.id === semester.id)
       if (i < 0) d.semesters.push(semester)
       else d.semesters[i] = semester
@@ -737,18 +815,18 @@ export const useApp = defineStore('app', () => {
     })
   }
   async function saveCourse(course: Course) {
-    const semester = data.value.semesters.find((s) => s.id === course.semesterId)
-    if (!course.title.trim() || !semester) throw new Error('请填写课程并选择学期')
-    if (
-      course.firstWeek < 1 ||
-      course.lastWeek > semester.weeks ||
-      course.lastWeek < course.firstWeek ||
-      course.firstPeriod < 1 ||
-      course.lastPeriod > semester.periods.length ||
-      course.lastPeriod < course.firstPeriod
-    )
-      throw new Error('请检查课程周次与节次范围')
     await mutate((d) => {
+      const semester = d.semesters.find((s) => s.id === course.semesterId)
+      if (!course.title.trim() || !semester) throw new Error('请填写课程并选择学期')
+      if (
+        course.firstWeek < 1 ||
+        course.lastWeek > semester.weeks ||
+        course.lastWeek < course.firstWeek ||
+        course.firstPeriod < 1 ||
+        course.lastPeriod > semester.periods.length ||
+        course.lastPeriod < course.firstPeriod
+      )
+        throw new Error('请检查课程周次与节次范围')
       const i = d.courses.findIndex((c) => c.id === course.id)
       if (i < 0) d.courses.push(course)
       else d.courses[i] = course
@@ -795,17 +873,20 @@ export const useApp = defineStore('app', () => {
         data.value = restored
         dataLoaded = true
       })
+      tickErrorActive = false
       error.value = ''
       ready.value = true
-      startTicking()
+      lastResult.value = undefined
+      rest.value = { session: null, remainingMs: 0 }
+      refreshTodayKey()
+      scheduleMidnightRefresh()
+      syncTicking()
       const checks = await Promise.allSettled([
         syncReminders(),
         protectionDriver.apps(),
         protectionDriver.status(),
         permissionStatus(),
       ])
-      lastResult.value = undefined
-      rest.value = { session: null, remainingMs: 0 }
       syncWhiteNoiseFromApp()
       notify(
         checks.some((check) => check.status === 'rejected')
@@ -820,6 +901,8 @@ export const useApp = defineStore('app', () => {
   function dispose() {
     clearInterval(timerHandle)
     timerHandle = undefined
+    clearTimeout(midnightTimer)
+    midnightTimer = undefined
     stopWhiteNoisePlayback()
     if (visibilityBound && typeof document !== 'undefined') {
       document.removeEventListener('visibilitychange', onVisibilityChange)
