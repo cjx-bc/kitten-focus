@@ -50,7 +50,7 @@ final class Reminders {
     private static final int MAX_SCHEDULED_REMINDERS=450;
     private static PendingIntent restIntent(Context c){return PendingIntent.getBroadcast(c,REST_ID,new Intent(c,ReminderReceiver.class).setAction(REST_ACTION),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);}
     static void scheduleRest(Context c,long due){schedule(c,AlarmManager.ELAPSED_REALTIME_WAKEUP,due,restIntent(c));}
-    static void cancelRest(Context c){c.getSystemService(AlarmManager.class).cancel(restIntent(c));NotificationManagerCompat.from(c).cancel(REST_ID);}
+    static void cancelRest(Context c){AlarmManager m=c.getSystemService(AlarmManager.class);if(m!=null)m.cancel(restIntent(c));NotificationManagerCompat.from(c).cancel(REST_ID);}
     static void showRestFinished(Context c){
         showRestFinished(c,false);
     }
@@ -72,7 +72,7 @@ final class Reminders {
             // Android may revoke notification permission between the check and delivery.
         }
     }
-    static boolean exactAllowed(Context c){return Build.VERSION.SDK_INT<31||c.getSystemService(AlarmManager.class).canScheduleExactAlarms();}
+    static boolean exactAllowed(Context c){if(Build.VERSION.SDK_INT<31)return true;AlarmManager m=c.getSystemService(AlarmManager.class);return m!=null&&m.canScheduleExactAlarms();}
     private static PendingIntent focusIntent(Context c){return PendingIntent.getBroadcast(c,FOCUS_ID,new Intent(c,ReminderReceiver.class).setAction(FOCUS_ACTION),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);}
     private static PendingIntent keepAliveReviveIntent(Context c){return PendingIntent.getBroadcast(c,KEEP_ALIVE_REVIVE_ID,new Intent(c,ReminderReceiver.class).setAction(KEEP_ALIVE_REVIVE_ACTION),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);}
     private static PendingIntent keepAliveHeartbeatIntent(Context c){return PendingIntent.getBroadcast(c,KEEP_ALIVE_HEARTBEAT_ID,new Intent(c,ReminderReceiver.class).setAction(KEEP_ALIVE_HEARTBEAT_ACTION),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);}
@@ -121,8 +121,8 @@ final class Reminders {
         long due=nowMono+remaining;
         schedule(c,AlarmManager.ELAPSED_REALTIME_WAKEUP,due,focusIntent(c));
     }
-    private static void schedule(Context c,int type,long due,PendingIntent intent){AlarmManager manager=c.getSystemService(AlarmManager.class);try{if(exactAllowed(c)){manager.setExactAndAllowWhileIdle(type,due,intent);return;}}catch(SecurityException ignored){}try{manager.setAndAllowWhileIdle(type,due,intent);}catch(SecurityException ignored){}}
-    static void cancelFocusAlarm(Context c){c.getSystemService(AlarmManager.class).cancel(focusIntent(c));}
+    private static void schedule(Context c,int type,long due,PendingIntent intent){AlarmManager manager=c.getSystemService(AlarmManager.class);if(manager==null)return;try{if(exactAllowed(c)){manager.setExactAndAllowWhileIdle(type,due,intent);return;}}catch(SecurityException ignored){}try{manager.setAndAllowWhileIdle(type,due,intent);}catch(SecurityException ignored){}}
+    static void cancelFocusAlarm(Context c){AlarmManager manager=c.getSystemService(AlarmManager.class);if(manager!=null)manager.cancel(focusIntent(c));}
     static void cancelFocus(Context c){FocusKeepAliveService.stop(c);cancelKeepAlive(c);cancelFocusAlarm(c);cancelLeaveWarning(c);NotificationManagerCompat.from(c).cancel(FOCUS_ID);}
     private static void channel(Context c,String id,String title,boolean sound,boolean vibration,boolean low){channelWithImportance(c,id,title,sound,vibration,low?NotificationManager.IMPORTANCE_LOW:NotificationManager.IMPORTANCE_DEFAULT);}
     private static void channelWithImportance(Context c,String id,String title,boolean sound,boolean vibration,int importance){if(Build.VERSION.SDK_INT>=26){NotificationChannel channel=new NotificationChannel(id,title,importance);channel.enableVibration(vibration);if(!sound)channel.setSound(null,null);else channel.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION),new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).build());c.getSystemService(NotificationManager.class).createNotificationChannel(channel);}}
@@ -184,55 +184,215 @@ final class Reminders {
             .setContentIntent(target).setContentText(session.optString("title")+" · 查看独立锁机记录").setAutoCancel(true).build());
     }
     static void showSchedule(Context c,int id,String title,String text){if(!notificationsAllowed(c))return;channel(c,"schedule","日程与课程提醒",true,true,false);post(c,id,builder(c,"schedule").setContentTitle(title).setContentText(text).setAutoCancel(true).build());}
-    private static final class PendingAlarm{
+    static final class PendingAlarm{
         final int id;final long due;final String title;final String text;
         PendingAlarm(int id,long due,String title,String text){this.id=id;this.due=due;this.title=title;this.text=text;}
     }
+
+    interface SyncBackend {
+        Set<String> readOldIds();
+        void saveIds(Set<String> ids);
+        void clearIds();
+        JSONObject readData() throws Exception;
+        void cancelSchedule(int id);
+        void scheduleAlarm(int id, long due, String title, String text);
+        void scheduleRefresh(long due);
+        long now();
+    }
+
     private static String textOr(JSONObject obj,String key,String fallback){
         if(obj==null||obj.isNull(key))return fallback;
         String value=obj.optString(key,"");
         return value.isEmpty()||"null".equals(value)?fallback:value;
     }
+
     static synchronized void sync(Context c) throws Exception {
-        Set<String> old=c.getSharedPreferences("reminders",0).getStringSet("ids",new HashSet<>());AlarmManager manager=c.getSystemService(AlarmManager.class);
-        for(String value:old){try{int id=Integer.parseInt(value);manager.cancel(scheduleIntent(c,id,"",""));}catch(NumberFormatException ignored){}}
-        JSONObject data=LocalStore.get(c).read("data");
-        if(data==null){c.getSharedPreferences("reminders",0).edit().remove("ids").apply();return;}
-        Map<Integer,PendingAlarm> pending=new LinkedHashMap<>();
-        JSONArray events=data.optJSONArray("events"),courses=data.optJSONArray("courses"),semesters=data.optJSONArray("semesters");
-        SimpleDateFormat dayFormat=new SimpleDateFormat("yyyy-MM-dd",Locale.US),timestamp=new SimpleDateFormat("yyyy-MM-dd'T'HH:mm",Locale.US);
-        long now=System.currentTimeMillis();Calendar day=Calendar.getInstance();day.set(Calendar.HOUR_OF_DAY,12);day.set(Calendar.MINUTE,0);day.set(Calendar.SECOND,0);day.set(Calendar.MILLISECOND,0);
-        for(int offset=0;offset<90;offset++,day.add(Calendar.DAY_OF_YEAR,1)){
-            String date=dayFormat.format(day.getTime());int weekday=((day.get(Calendar.DAY_OF_WEEK)+5)%7)+1;
-            if(events!=null)for(int i=0;i<events.length();i++){JSONObject event=events.getJSONObject(i);if(event.isNull("reminderMinutes"))continue;String base=event.optString("start").substring(0,10);boolean once=event.optString("repeat").equals("none");if(once&&!date.equals(base))continue;if(!once&&(date.compareTo(base)<0||!contains(event.optJSONArray("weekdays"),weekday)||(!event.optString("until").isEmpty()&&date.compareTo(event.optString("until"))>0)))continue;
-                JSONObject exception=findException(data.optJSONArray("eventExceptions"),"eventId",event.optString("id"),date);if(exception!=null&&exception.optBoolean("cancelled"))continue;String start=textOr(exception,"start",date+event.optString("start").substring(10));long due=timestamp.parse(start).getTime()-event.optLong("reminderMinutes")*60000;if(due>now){int id=1000+Math.abs((event.optString("id")+date).hashCode()%100000000);pending.put(id,new PendingAlarm(id,due,textOr(exception,"title",event.optString("title")),"日程即将开始"));}}
-            if(courses!=null&&semesters!=null)for(int i=0;i<courses.length();i++){JSONObject course=courses.getJSONObject(i);if(course.isNull("reminderMinutes")||!course.optString("semesterId").equals(data.getJSONObject("preferences").optString("activeSemesterId"))||course.optInt("weekday")!=weekday)continue;JSONObject semester=null;for(int j=0;j<semesters.length();j++)if(semesters.getJSONObject(j).optString("id").equals(course.optString("semesterId")))semester=semesters.getJSONObject(j);if(semester==null)continue;long diff=Math.round((day.getTimeInMillis()-timestamp.parse(semester.optString("startDate")+"T12:00").getTime())/86400000.0);int week=(int)Math.floor(diff/7.0)+1;if(week<course.optInt("firstWeek")||week>course.optInt("lastWeek")||week>semester.optInt("weeks")||course.optString("parity").equals("odd")&&week%2==0||course.optString("parity").equals("even")&&week%2!=0)continue;
-                JSONObject exception=findException(data.optJSONArray("courseExceptions"),"courseId",course.optString("id"),date);if(exception!=null&&exception.optBoolean("cancelled"))continue;JSONArray periods=semester.getJSONArray("periods");String start=textOr(exception,"start",date+"T"+periods.getJSONObject(course.optInt("firstPeriod")-1).optString("start"));long due=timestamp.parse(start).getTime()-course.optLong("reminderMinutes")*60000;if(due>now){int id=1000+Math.abs((course.optString("id")+date).hashCode()%100000000);pending.put(id,new PendingAlarm(id,due,textOr(exception,"title",course.optString("title")),textOr(course,"room","课程即将开始")));}}
-        }
-        queueMovedExceptions(data,now,timestamp,pending);
-        List<PendingAlarm> ordered=new ArrayList<>(pending.values());
-        ordered.sort(Comparator.comparingLong(alarm->alarm.due));
-        Set<String> ids=new HashSet<>();
-        int limit=Math.min(ordered.size(),MAX_SCHEDULED_REMINDERS);
-        for(int i=0;i<limit;i++){PendingAlarm alarm=ordered.get(i);queue(c,alarm.id,alarm.due,alarm.title,alarm.text,ids);}
-        c.getSharedPreferences("reminders",0).edit().putStringSet("ids",ids).apply();
-        PendingIntent refresh=PendingIntent.getBroadcast(c,42,new Intent(c,ReminderReceiver.class).setAction("com.xiaomao.focus.REFRESH_REMINDERS"),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
-        try{manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,now+86400000,refresh);}catch(SecurityException ignored){}
+        AlarmManager manager = c.getSystemService(AlarmManager.class);
+        sync(new SyncBackend() {
+            @Override public Set<String> readOldIds() {
+                return c.getSharedPreferences("reminders", 0).getStringSet("ids", new HashSet<>());
+            }
+            @Override public void saveIds(Set<String> ids) {
+                c.getSharedPreferences("reminders", 0).edit().putStringSet("ids", ids).apply();
+            }
+            @Override public void clearIds() {
+                c.getSharedPreferences("reminders", 0).edit().remove("ids").apply();
+            }
+            @Override public JSONObject readData() throws Exception {
+                return LocalStore.get(c).read("data");
+            }
+            @Override public void cancelSchedule(int id) {
+                if (manager != null) manager.cancel(scheduleIntent(c, id, "", ""));
+            }
+            @Override public void scheduleAlarm(int id, long due, String title, String text) {
+                schedule(c, AlarmManager.RTC_WAKEUP, due, scheduleIntent(c, id, title, text));
+            }
+            @Override public void scheduleRefresh(long due) {
+                if (manager == null) return;
+                PendingIntent refresh = PendingIntent.getBroadcast(
+                    c, 42,
+                    new Intent(c, ReminderReceiver.class).setAction("com.xiaomao.focus.REFRESH_REMINDERS"),
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+                );
+                try { manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, due, refresh); } catch (SecurityException ignored) {}
+            }
+            @Override public long now() {
+                return System.currentTimeMillis();
+            }
+        });
     }
-    private static void queueMovedExceptions(JSONObject data,long now,SimpleDateFormat timestamp,Map<Integer,PendingAlarm> pending)throws Exception{
-        for(String type:new String[]{"event","course"}){
-            JSONArray exceptions=data.optJSONArray(type.equals("event")?"eventExceptions":"courseExceptions"),sources=data.optJSONArray(type.equals("event")?"events":"courses");if(exceptions==null||sources==null)continue;
-            for(int i=0;i<exceptions.length();i++){JSONObject exception=exceptions.getJSONObject(i);String movedStart=textOr(exception,"start","");if(exception.optBoolean("cancelled")||movedStart.isEmpty())continue;
-                for(int j=0;j<sources.length();j++){JSONObject source=sources.getJSONObject(j);if(!source.optString("id").equals(exception.optString(type+"Id"))||source.isNull("reminderMinutes"))continue;
-                    if(type.equals("course")&&!source.optString("semesterId").equals(data.getJSONObject("preferences").optString("activeSemesterId")))continue;
-                    long due=timestamp.parse(movedStart).getTime()-source.optLong("reminderMinutes")*60000;if(due<=now||due>now+90L*86400000)continue;
-                    int id=1000+Math.abs((source.optString("id")+exception.optString("date")).hashCode()%100000000);pending.put(id,new PendingAlarm(id,due,textOr(exception,"title",source.optString("title")),type.equals("course")?textOr(source,"room","课程即将开始"):"日程即将开始"));
+
+    static synchronized void sync(SyncBackend backend) throws Exception {
+        Set<String> old = backend.readOldIds();
+        if (old != null) {
+            for (String value : old) {
+                try {
+                    backend.cancelSchedule(Integer.parseInt(value));
+                } catch (NumberFormatException ignored) {
+                }
+            }
+        }
+        JSONObject data = backend.readData();
+        if (data == null) {
+            backend.clearIds();
+            return;
+        }
+        long now = backend.now();
+        List<PendingAlarm> ordered = collectPendingAlarms(data, now);
+        Set<String> ids = new HashSet<>();
+        int limit = Math.min(ordered.size(), MAX_SCHEDULED_REMINDERS);
+        for (int i = 0; i < limit; i++) {
+            PendingAlarm alarm = ordered.get(i);
+            backend.scheduleAlarm(alarm.id, alarm.due, alarm.title, alarm.text);
+            ids.add(String.valueOf(alarm.id));
+        }
+        backend.saveIds(ids);
+        backend.scheduleRefresh(now + 86400000L);
+    }
+
+    static List<PendingAlarm> collectPendingAlarms(JSONObject data, long now) {
+        Map<Integer, PendingAlarm> pending = new LinkedHashMap<>();
+        JSONArray events = data.optJSONArray("events");
+        JSONArray courses = data.optJSONArray("courses");
+        JSONArray semesters = data.optJSONArray("semesters");
+        JSONObject preferences = data.optJSONObject("preferences");
+        String activeSemesterId = preferences == null ? "" : preferences.optString("activeSemesterId", "");
+        SimpleDateFormat dayFormat = new SimpleDateFormat("yyyy-MM-dd", Locale.US);
+        SimpleDateFormat timestamp = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm", Locale.US);
+        Calendar day = Calendar.getInstance();
+        day.setTimeInMillis(now);
+        day.set(Calendar.HOUR_OF_DAY, 12);
+        day.set(Calendar.MINUTE, 0);
+        day.set(Calendar.SECOND, 0);
+        day.set(Calendar.MILLISECOND, 0);
+        for (int offset = 0; offset < 90; offset++, day.add(Calendar.DAY_OF_YEAR, 1)) {
+            String date = dayFormat.format(day.getTime());
+            int weekday = ((day.get(Calendar.DAY_OF_WEEK) + 5) % 7) + 1;
+            if (events != null) {
+                for (int i = 0; i < events.length(); i++) {
+                    try {
+                        JSONObject event = events.getJSONObject(i);
+                        if (event.isNull("reminderMinutes")) continue;
+                        String rawStart = event.optString("start", "");
+                        if (rawStart.length() < 16) continue;
+                        String base = rawStart.substring(0, 10);
+                        boolean once = event.optString("repeat").equals("none");
+                        if (once && !date.equals(base)) continue;
+                        if (!once && (date.compareTo(base) < 0
+                            || !contains(event.optJSONArray("weekdays"), weekday)
+                            || (!event.optString("until").isEmpty() && date.compareTo(event.optString("until")) > 0))) {
+                            continue;
+                        }
+                        JSONObject exception = findException(data.optJSONArray("eventExceptions"), "eventId", event.optString("id"), date);
+                        if (exception != null && exception.optBoolean("cancelled")) continue;
+                        String start = textOr(exception, "start", date + rawStart.substring(10));
+                        long due = timestamp.parse(start).getTime() - event.optLong("reminderMinutes") * 60000L;
+                        if (due > now) {
+                            int id = 1000 + Math.abs((event.optString("id") + date).hashCode() % 100000000);
+                            pending.put(id, new PendingAlarm(id, due, textOr(exception, "title", event.optString("title")), "日程即将开始"));
+                        }
+                    } catch (Exception ignored) {
+                    }
+                }
+            }
+            if (courses != null && semesters != null) {
+                for (int i = 0; i < courses.length(); i++) {
+                    try {
+                        JSONObject course = courses.getJSONObject(i);
+                        if (course.isNull("reminderMinutes")
+                            || !course.optString("semesterId").equals(activeSemesterId)
+                            || course.optInt("weekday") != weekday) {
+                            continue;
+                        }
+                        JSONObject semester = null;
+                        for (int j = 0; j < semesters.length(); j++) {
+                            JSONObject candidate = semesters.optJSONObject(j);
+                            if (candidate != null && candidate.optString("id").equals(course.optString("semesterId"))) {
+                                semester = candidate;
+                                break;
+                            }
+                        }
+                        if (semester == null) continue;
+                        long diff = Math.round((day.getTimeInMillis() - timestamp.parse(semester.optString("startDate") + "T12:00").getTime()) / 86400000.0);
+                        int week = (int) Math.floor(diff / 7.0) + 1;
+                        if (week < course.optInt("firstWeek")
+                            || week > course.optInt("lastWeek")
+                            || week > semester.optInt("weeks")
+                            || (course.optString("parity").equals("odd") && week % 2 == 0)
+                            || (course.optString("parity").equals("even") && week % 2 != 0)) {
+                            continue;
+                        }
+                        JSONObject exception = findException(data.optJSONArray("courseExceptions"), "courseId", course.optString("id"), date);
+                        if (exception != null && exception.optBoolean("cancelled")) continue;
+                        JSONArray periods = semester.getJSONArray("periods");
+                        int periodIndex = course.optInt("firstPeriod") - 1;
+                        if (periodIndex < 0 || periodIndex >= periods.length()) continue;
+                        String start = textOr(exception, "start", date + "T" + periods.getJSONObject(periodIndex).optString("start"));
+                        long due = timestamp.parse(start).getTime() - course.optLong("reminderMinutes") * 60000L;
+                        if (due > now) {
+                            int id = 1000 + Math.abs((course.optString("id") + date).hashCode() % 100000000);
+                            pending.put(id, new PendingAlarm(id, due, textOr(exception, "title", course.optString("title")), textOr(course, "room", "课程即将开始")));
+                        }
+                    } catch (Exception ignored) {
+                    }
+                }
+            }
+        }
+        queueMovedExceptions(data, activeSemesterId, now, timestamp, pending);
+        List<PendingAlarm> ordered = new ArrayList<>(pending.values());
+        ordered.sort(Comparator.comparingLong(alarm -> alarm.due));
+        return ordered;
+    }
+
+    private static void queueMovedExceptions(JSONObject data, String activeSemesterId, long now, SimpleDateFormat timestamp, Map<Integer, PendingAlarm> pending) {
+        for (String type : new String[]{"event", "course"}) {
+            JSONArray exceptions = data.optJSONArray(type.equals("event") ? "eventExceptions" : "courseExceptions");
+            JSONArray sources = data.optJSONArray(type.equals("event") ? "events" : "courses");
+            if (exceptions == null || sources == null) continue;
+            for (int i = 0; i < exceptions.length(); i++) {
+                try {
+                    JSONObject exception = exceptions.getJSONObject(i);
+                    String movedStart = textOr(exception, "start", "");
+                    if (exception.optBoolean("cancelled") || movedStart.isEmpty()) continue;
+                    for (int j = 0; j < sources.length(); j++) {
+                        try {
+                            JSONObject source = sources.getJSONObject(j);
+                            if (!source.optString("id").equals(exception.optString(type + "Id")) || source.isNull("reminderMinutes")) continue;
+                            if (type.equals("course") && !source.optString("semesterId").equals(activeSemesterId)) continue;
+                            long due = timestamp.parse(movedStart).getTime() - source.optLong("reminderMinutes") * 60000L;
+                            if (due <= now || due > now + 90L * 86400000L) continue;
+                            int id = 1000 + Math.abs((source.optString("id") + exception.optString("date")).hashCode() % 100000000);
+                            pending.put(id, new PendingAlarm(id, due, textOr(exception, "title", source.optString("title")), type.equals("course") ? textOr(source, "room", "课程即将开始") : "日程即将开始"));
+                        } catch (Exception ignored) {
+                        }
+                    }
+                } catch (Exception ignored) {
                 }
             }
         }
     }
-    private static JSONObject findException(JSONArray values,String key,String id,String date)throws Exception{if(values!=null)for(int i=0;i<values.length();i++){JSONObject row=values.getJSONObject(i);if(row.optString(key).equals(id)&&row.optString("date").equals(date))return row;}return null;}
+
+    private static JSONObject findException(JSONArray values,String key,String id,String date){if(values!=null)for(int i=0;i<values.length();i++){JSONObject row=values.optJSONObject(i);if(row!=null&&row.optString(key).equals(id)&&row.optString("date").equals(date))return row;}return null;}
     private static boolean contains(JSONArray values,int value){if(values!=null)for(int i=0;i<values.length();i++)if(values.optInt(i)==value)return true;return false;}
     private static PendingIntent scheduleIntent(Context c,int id,String title,String text){return PendingIntent.getBroadcast(c,id,new Intent(c,ReminderReceiver.class).setAction("com.xiaomao.focus.SCHEDULE").putExtra("id",id).putExtra("title",title).putExtra("text",text),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);}
-    private static void queue(Context c,int id,long due,String title,String text,Set<String> ids){schedule(c,AlarmManager.RTC_WAKEUP,due,scheduleIntent(c,id,title,text));ids.add(String.valueOf(id));}
 }

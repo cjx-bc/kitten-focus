@@ -22,16 +22,36 @@ import org.json.JSONObject;
  * and ACTION_AUDIO_BECOMING_NOISY to pause immediately when headphones/Bluetooth disconnect.
  */
 final class WhiteNoisePlayer {
+    interface PlayerHandle {
+        boolean isPlaying();
+        void start();
+        void pause();
+        void setVolume(float left, float right);
+        void release();
+    }
+
+    interface FocusChangeCallback {
+        void onFocusChange(int focusChange);
+    }
+
+    interface AudioBackend {
+        boolean requestAudioFocus(FocusChangeCallback callback);
+        void abandonAudioFocus();
+        boolean registerNoisyReceiver(Runnable onBecomingNoisy);
+        void unregisterNoisyReceiver();
+        PlayerHandle createPlayer(String assetPath, Runnable onError) throws Exception;
+        boolean isKeepAliveRunning();
+        void refreshKeepAliveForegroundType();
+    }
+
     private static volatile WhiteNoisePlayer instance;
 
-    private final Context appContext;
+    private final AudioBackend backend;
     private final Object lock = new Object();
-    private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final WhiteNoisePolicy policy = new WhiteNoisePolicy();
 
-    private MediaPlayer mediaPlayer;
+    private PlayerHandle mediaPlayer;
     private String loadedTrack = null;
-    private AudioFocusRequest focusRequest;
     private boolean audioFocusGranted = false;
     private boolean noisyReceiverRegistered = false;
 
@@ -40,7 +60,28 @@ final class WhiteNoisePlayer {
     private boolean lastActiveFocus = false;
     private boolean lastFocusRunning = false;
 
-    private final AudioManager.OnAudioFocusChangeListener focusChangeListener = focusChange -> {
+    private final FocusChangeCallback focusChangeCallback = this::onAudioFocusChanged;
+
+    private WhiteNoisePlayer(Context context) {
+        this(new AndroidAudioBackend(context.getApplicationContext()));
+    }
+
+    WhiteNoisePlayer(AudioBackend backend) {
+        this.backend = backend;
+    }
+
+    static WhiteNoisePlayer getInstance(Context context) {
+        WhiteNoisePlayer existing = instance;
+        if (existing != null) return existing;
+        synchronized (WhiteNoisePlayer.class) {
+            if (instance == null) {
+                instance = new WhiteNoisePlayer(context);
+            }
+            return instance;
+        }
+    }
+
+    private void onAudioFocusChanged(int focusChange) {
         synchronized (lock) {
             if (focusChange == AudioManager.AUDIOFOCUS_GAIN) {
                 policy.onAudioFocusChange(WhiteNoisePolicy.AudioFocusState.GAINED);
@@ -55,31 +96,6 @@ final class WhiteNoisePlayer {
                 return;
             }
             applyDecisionLocked(policy.evaluate(lastTrack, lastVolume, lastActiveFocus, lastFocusRunning));
-        }
-    };
-
-    private final BroadcastReceiver noisyReceiver = new BroadcastReceiver() {
-        @Override
-        public void onReceive(Context context, Intent intent) {
-            if (intent == null || !AudioManager.ACTION_AUDIO_BECOMING_NOISY.equals(intent.getAction())) {
-                return;
-            }
-            pauseForBecomingNoisy();
-        }
-    };
-
-    private WhiteNoisePlayer(Context context) {
-        this.appContext = context.getApplicationContext();
-    }
-
-    static WhiteNoisePlayer getInstance(Context context) {
-        WhiteNoisePlayer existing = instance;
-        if (existing != null) return existing;
-        synchronized (WhiteNoisePlayer.class) {
-            if (instance == null) {
-                instance = new WhiteNoisePlayer(context);
-            }
-            return instance;
         }
     }
 
@@ -163,9 +179,7 @@ final class WhiteNoisePlayer {
     private void applyDecisionLocked(WhiteNoisePolicy.Decision decision) {
         try {
             if (decision.action == WhiteNoisePolicy.Action.STOP) {
-                unregisterNoisyReceiverLocked();
-                abandonAudioFocusLocked();
-                releasePlayerLocked();
+                stopCleanupLocked();
                 return;
             }
             if (decision.action == WhiteNoisePolicy.Action.PAUSE) {
@@ -202,8 +216,7 @@ final class WhiteNoisePlayer {
             if (mediaPlayer == null || !decision.track.equals(loadedTrack)) {
                 releasePlayerLocked();
                 if (!preparePlayerLocked(decision.track)) {
-                    unregisterNoisyReceiverLocked();
-                    abandonAudioFocusLocked();
+                    stopCleanupLocked();
                     return;
                 }
             }
@@ -212,39 +225,39 @@ final class WhiteNoisePlayer {
             if (!mediaPlayer.isPlaying()) {
                 mediaPlayer.start();
             }
-            if (FocusKeepAliveService.isRunning()) {
-                FocusKeepAliveService.refreshForegroundType(appContext);
+            if (backend.isKeepAliveRunning()) {
+                backend.refreshKeepAliveForegroundType();
             }
         } catch (Throwable ignored) {
             // Never allow audio subsystem errors to interrupt focus timer lifecycle.
         }
     }
 
+    private void onPlaybackError() {
+        synchronized (lock) {
+            stopCleanupLocked();
+        }
+    }
+
+    private void stopCleanupLocked() {
+        unregisterNoisyReceiverLocked();
+        abandonAudioFocusLocked();
+        releasePlayerLocked();
+        policy.onAudioFocusChange(WhiteNoisePolicy.AudioFocusState.NONE);
+    }
+
     private boolean preparePlayerLocked(String track) {
         String assetPath = WhiteNoisePolicy.assetPathForTrack(track);
         if (assetPath == null) return false;
-        MediaPlayer player = new MediaPlayer();
         try {
-            player.setAudioAttributes(buildAudioAttributes());
-            try (AssetFileDescriptor afd = appContext.getAssets().openFd(assetPath)) {
-                player.setDataSource(afd.getFileDescriptor(), afd.getStartOffset(), afd.getLength());
+            mediaPlayer = backend.createPlayer(assetPath, this::onPlaybackError);
+            if (mediaPlayer == null) {
+                loadedTrack = null;
+                return false;
             }
-            player.setLooping(true);
-            player.prepare();
-            player.setOnErrorListener((mp, what, extra) -> {
-                synchronized (lock) {
-                    releasePlayerLocked();
-                }
-                return true;
-            });
-            mediaPlayer = player;
             loadedTrack = track;
             return true;
         } catch (Throwable error) {
-            try {
-                player.release();
-            } catch (Throwable ignored) {
-            }
             mediaPlayer = null;
             loadedTrack = null;
             return false;
@@ -252,75 +265,26 @@ final class WhiteNoisePlayer {
     }
 
     private void releasePlayerLocked() {
-        MediaPlayer player = mediaPlayer;
+        PlayerHandle player = mediaPlayer;
         mediaPlayer = null;
         loadedTrack = null;
         if (player == null) return;
-        try {
-            if (player.isPlaying()) {
-                player.stop();
-            }
-        } catch (Throwable ignored) {
-        }
-        try {
-            player.reset();
-        } catch (Throwable ignored) {
-        }
         try {
             player.release();
         } catch (Throwable ignored) {
         }
     }
 
-    private AudioAttributes buildAudioAttributes() {
-        return new AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_MEDIA)
-            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-            .build();
-    }
-
-    private AudioManager audioManager() {
-        return (AudioManager) appContext.getSystemService(Context.AUDIO_SERVICE);
-    }
-
     private boolean requestAudioFocusLocked() {
-        AudioManager am = audioManager();
-        if (am == null) return false;
-        int result;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            if (focusRequest == null) {
-                focusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
-                    .setAudioAttributes(buildAudioAttributes())
-                    .setAcceptsDelayedFocusGain(false)
-                    .setWillPauseWhenDucked(false)
-                    .setOnAudioFocusChangeListener(focusChangeListener, mainHandler)
-                    .build();
-            }
-            result = am.requestAudioFocus(focusRequest);
-        } else {
-            result = am.requestAudioFocus(
-                focusChangeListener,
-                AudioManager.STREAM_MUSIC,
-                AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK
-            );
-        }
-        audioFocusGranted = result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
+        audioFocusGranted = backend.requestAudioFocus(focusChangeCallback);
         return audioFocusGranted;
     }
 
     private void abandonAudioFocusLocked() {
         if (!audioFocusGranted) return;
         audioFocusGranted = false;
-        AudioManager am = audioManager();
-        if (am == null) return;
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                if (focusRequest != null) {
-                    am.abandonAudioFocusRequest(focusRequest);
-                }
-            } else {
-                am.abandonAudioFocus(focusChangeListener);
-            }
+            backend.abandonAudioFocus();
         } catch (Throwable ignored) {
         }
     }
@@ -328,9 +292,7 @@ final class WhiteNoisePlayer {
     private void registerNoisyReceiverLocked() {
         if (noisyReceiverRegistered) return;
         try {
-            IntentFilter filter = new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY);
-            ContextCompat.registerReceiver(appContext, noisyReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED);
-            noisyReceiverRegistered = true;
+            noisyReceiverRegistered = backend.registerNoisyReceiver(this::pauseForBecomingNoisy);
         } catch (Throwable ignored) {
         }
     }
@@ -339,8 +301,150 @@ final class WhiteNoisePlayer {
         if (!noisyReceiverRegistered) return;
         noisyReceiverRegistered = false;
         try {
-            appContext.unregisterReceiver(noisyReceiver);
-        } catch (IllegalArgumentException ignored) {
+            backend.unregisterNoisyReceiver();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static final class AndroidAudioBackend implements AudioBackend {
+        private final Context appContext;
+        private final Handler mainHandler = new Handler(Looper.getMainLooper());
+        private AudioFocusRequest focusRequest;
+        private AudioManager.OnAudioFocusChangeListener focusListener;
+        private BroadcastReceiver noisyReceiver;
+
+        AndroidAudioBackend(Context appContext) {
+            this.appContext = appContext;
+        }
+
+        private AudioAttributes buildAudioAttributes() {
+            return new AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                .build();
+        }
+
+        private AudioManager audioManager() {
+            return (AudioManager) appContext.getSystemService(Context.AUDIO_SERVICE);
+        }
+
+        @Override
+        public boolean requestAudioFocus(FocusChangeCallback callback) {
+            AudioManager am = audioManager();
+            if (am == null) return false;
+            focusListener = callback::onFocusChange;
+            int result;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                focusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+                    .setAudioAttributes(buildAudioAttributes())
+                    .setAcceptsDelayedFocusGain(false)
+                    .setWillPauseWhenDucked(false)
+                    .setOnAudioFocusChangeListener(focusListener, mainHandler)
+                    .build();
+                result = am.requestAudioFocus(focusRequest);
+            } else {
+                result = am.requestAudioFocus(
+                    focusListener,
+                    AudioManager.STREAM_MUSIC,
+                    AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK
+                );
+            }
+            return result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
+        }
+
+        @Override
+        public void abandonAudioFocus() {
+            AudioManager am = audioManager();
+            if (am == null) return;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                if (focusRequest != null) {
+                    am.abandonAudioFocusRequest(focusRequest);
+                }
+            } else if (focusListener != null) {
+                am.abandonAudioFocus(focusListener);
+            }
+        }
+
+        @Override
+        public boolean registerNoisyReceiver(Runnable onBecomingNoisy) {
+            if (noisyReceiver == null) {
+                noisyReceiver = new BroadcastReceiver() {
+                    @Override
+                    public void onReceive(Context context, Intent intent) {
+                        if (intent == null || !AudioManager.ACTION_AUDIO_BECOMING_NOISY.equals(intent.getAction())) {
+                            return;
+                        }
+                        onBecomingNoisy.run();
+                    }
+                };
+            }
+            IntentFilter filter = new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY);
+            ContextCompat.registerReceiver(appContext, noisyReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED);
+            return true;
+        }
+
+        @Override
+        public void unregisterNoisyReceiver() {
+            if (noisyReceiver == null) return;
+            try {
+                appContext.unregisterReceiver(noisyReceiver);
+            } catch (IllegalArgumentException ignored) {
+            }
+        }
+
+        @Override
+        public PlayerHandle createPlayer(String assetPath, Runnable onError) throws Exception {
+            MediaPlayer player = new MediaPlayer();
+            try {
+                player.setAudioAttributes(buildAudioAttributes());
+                try (AssetFileDescriptor afd = appContext.getAssets().openFd(assetPath)) {
+                    player.setDataSource(afd.getFileDescriptor(), afd.getStartOffset(), afd.getLength());
+                }
+                player.setLooping(true);
+                player.prepare();
+                player.setOnErrorListener((mp, what, extra) -> {
+                    onError.run();
+                    return true;
+                });
+                return new PlayerHandle() {
+                    @Override public boolean isPlaying() { return player.isPlaying(); }
+                    @Override public void start() { player.start(); }
+                    @Override public void pause() { player.pause(); }
+                    @Override public void setVolume(float left, float right) { player.setVolume(left, right); }
+                    @Override public void release() {
+                        try {
+                            if (player.isPlaying()) {
+                                player.stop();
+                            }
+                        } catch (Throwable ignored) {
+                        }
+                        try {
+                            player.reset();
+                        } catch (Throwable ignored) {
+                        }
+                        try {
+                            player.release();
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                };
+            } catch (Throwable error) {
+                try {
+                    player.release();
+                } catch (Throwable ignored) {
+                }
+                throw error;
+            }
+        }
+
+        @Override
+        public boolean isKeepAliveRunning() {
+            return FocusKeepAliveService.isRunning();
+        }
+
+        @Override
+        public void refreshKeepAliveForegroundType() {
+            FocusKeepAliveService.refreshForegroundType(appContext);
         }
     }
 }

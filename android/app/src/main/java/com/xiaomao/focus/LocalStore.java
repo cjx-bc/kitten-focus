@@ -8,8 +8,72 @@ import android.database.sqlite.SQLiteOpenHelper;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.json.JSONException;
+import java.util.AbstractMap;
+import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 
 final class LocalStore extends SQLiteOpenHelper implements FocusEngine.Store, LockEngine.Store {
+    interface TransactionWork {
+        void run() throws JSONException;
+    }
+
+    interface Backend {
+        JSONObject readDoc(String key) throws JSONException;
+        void writeDoc(String key, JSONObject value);
+        void clearDocuments();
+        void upsertRecord(String id, JSONObject record);
+        void deleteRecord(String id);
+        void clearRecords();
+        List<Map.Entry<String, JSONObject>> allRecords() throws JSONException;
+        Map<String, JSONObject> allDocuments() throws JSONException;
+        void runInTransaction(TransactionWork work) throws JSONException;
+    }
+
+    private final Backend sqliteBackend = new Backend() {
+        @Override public JSONObject readDoc(String key) throws JSONException { return LocalStore.this.read(key); }
+        @Override public void writeDoc(String key, JSONObject value) { LocalStore.this.write(key, value); }
+        @Override public void clearDocuments() { getWritableDatabase().delete("documents", null, null); }
+        @Override public void upsertRecord(String id, JSONObject record) {
+            ContentValues row = new ContentValues();
+            row.put("id", id);
+            row.put("value", record.toString());
+            getWritableDatabase().insertWithOnConflict("focus_records", null, row, SQLiteDatabase.CONFLICT_REPLACE);
+        }
+        @Override public void deleteRecord(String id) { getWritableDatabase().delete("focus_records", "id=?", new String[]{id}); }
+        @Override public void clearRecords() { getWritableDatabase().delete("focus_records", null, null); }
+        @Override public List<Map.Entry<String, JSONObject>> allRecords() throws JSONException {
+            List<Map.Entry<String, JSONObject>> rows = new ArrayList<>();
+            try (Cursor cursor = getReadableDatabase().rawQuery("SELECT id,value FROM focus_records", null)) {
+                while (cursor.moveToNext()) {
+                    rows.add(new AbstractMap.SimpleEntry<>(cursor.getString(0), new JSONObject(cursor.getString(1))));
+                }
+            }
+            return rows;
+        }
+        @Override public Map<String, JSONObject> allDocuments() throws JSONException {
+            Map<String, JSONObject> docs = new LinkedHashMap<>();
+            try (Cursor cursor = getReadableDatabase().rawQuery("SELECT key,value FROM documents", null)) {
+                while (cursor.moveToNext()) {
+                    docs.put(cursor.getString(0), new JSONObject(cursor.getString(1)));
+                }
+            }
+            return docs;
+        }
+        @Override public void runInTransaction(TransactionWork work) throws JSONException {
+            SQLiteDatabase db = getWritableDatabase();
+            db.beginTransaction();
+            try {
+                work.run();
+                db.setTransactionSuccessful();
+            } finally {
+                db.endTransaction();
+            }
+        }
+    };
+
     private static LocalStore instance;
     static synchronized LocalStore get(Context context) { if(instance == null) instance = new LocalStore(context.getApplicationContext()); return instance; }
     private LocalStore(Context context) { this(context, "xiaomao-focus.db"); }
@@ -18,21 +82,76 @@ final class LocalStore extends SQLiteOpenHelper implements FocusEngine.Store, Lo
     @Override public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) { }
     @Override public synchronized JSONObject read(String key) throws JSONException { try(Cursor cursor=getReadableDatabase().rawQuery("SELECT value FROM documents WHERE key=?",new String[]{key})) { return cursor.moveToFirst()?new JSONObject(cursor.getString(0)):null; } }
     @Override public synchronized void write(String key, JSONObject value) { if(value==null){getWritableDatabase().delete("documents","key=?",new String[]{key});return;}ContentValues row=new ContentValues();row.put("key",key);row.put("value",value.toString());getWritableDatabase().insertWithOnConflict("documents",null,row,SQLiteDatabase.CONFLICT_REPLACE); }
+
+    static JSONObject copyWithoutRecords(JSONObject data) throws JSONException {
+        if (data == null) return null;
+        JSONObject copy = new JSONObject();
+        Iterator<String> keys = data.keys();
+        while (keys.hasNext()) {
+            String key = keys.next();
+            if (!"records".equals(key)) {
+                copy.put(key, data.get(key));
+            }
+        }
+        return copy;
+    }
+
+    static JSONObject loadData(Backend backend) throws JSONException {
+        JSONObject data = backend.readDoc("data");
+        if (data == null) return null;
+        JSONArray records = new JSONArray();
+        JSONArray deleted = data.optJSONArray("deletedRecordIds");
+        for (Map.Entry<String, JSONObject> entry : backend.allRecords()) {
+            boolean removed = false;
+            if (deleted != null) {
+                for (int i = 0; i < deleted.length(); i++) {
+                    if (entry.getKey().equals(deleted.optString(i))) {
+                        removed = true;
+                        break;
+                    }
+                }
+            }
+            if (!removed) records.put(entry.getValue());
+        }
+        data.put("records", records);
+        return data;
+    }
+
     synchronized JSONObject loadData() throws JSONException {
-        JSONObject data=read("data"); if(data==null)return null;
-        JSONArray records=new JSONArray(),deleted=data.optJSONArray("deletedRecordIds");
-        try(Cursor cursor=getReadableDatabase().rawQuery("SELECT id,value FROM focus_records",null)){while(cursor.moveToNext()){boolean removed=false;if(deleted!=null)for(int i=0;i<deleted.length();i++)if(cursor.getString(0).equals(deleted.optString(i))){removed=true;break;}if(!removed)records.put(new JSONObject(cursor.getString(1)));}}
-        data.put("records",records);return data;
+        return loadData(sqliteBackend);
     }
-    private void upsertRecord(JSONObject record) { ContentValues row=new ContentValues();row.put("id",record.optString("id"));row.put("value",record.toString());getWritableDatabase().insertWithOnConflict("focus_records",null,row,SQLiteDatabase.CONFLICT_REPLACE); }
+
+    private void upsertRecord(JSONObject record) { sqliteBackend.upsertRecord(record.optString("id"), record); }
+
+    static void saveData(Backend backend, JSONObject data, boolean replace) throws JSONException {
+        backend.runInTransaction(() -> {
+            if (replace) {
+                backend.clearRecords();
+                backend.writeDoc("active", null);
+                backend.writeDoc("lastFinished", null);
+                backend.writeDoc("rest", null);
+            }
+            JSONArray records = data.optJSONArray("records");
+            if (records != null) {
+                for (int i = 0; i < records.length(); i++) {
+                    JSONObject record = records.getJSONObject(i);
+                    backend.upsertRecord(record.optString("id"), record);
+                }
+            }
+            JSONArray deleted = data.optJSONArray("deletedRecordIds");
+            if (deleted != null) {
+                for (int i = 0; i < deleted.length(); i++) {
+                    backend.deleteRecord(deleted.getString(i));
+                }
+            }
+            backend.writeDoc("data", copyWithoutRecords(data));
+        });
+    }
+
     synchronized void saveData(JSONObject data, boolean replace) throws JSONException {
-        SQLiteDatabase db=getWritableDatabase();db.beginTransaction();try{
-            if(replace){db.delete("focus_records",null,null);write("active",null);write("lastFinished",null);write("rest",null);}
-            JSONArray records=data.optJSONArray("records");if(records!=null)for(int i=0;i<records.length();i++)upsertRecord(records.getJSONObject(i));
-            JSONArray deleted=data.optJSONArray("deletedRecordIds");if(deleted!=null)for(int i=0;i<deleted.length();i++)db.delete("focus_records","id=?",new String[]{deleted.getString(i)});
-            write("data",data);db.setTransactionSuccessful();
-        }finally{db.endTransaction();}
+        saveData(sqliteBackend, data, replace);
     }
+
     synchronized void finish(JSONObject record) { finish(record, null); }
     @Override public synchronized void finishLock(JSONObject record) throws JSONException {
         SQLiteDatabase db = getWritableDatabase(); db.beginTransaction();
@@ -46,24 +165,27 @@ final class LocalStore extends SQLiteOpenHelper implements FocusEngine.Store, Lo
     }
     @Override public synchronized void finish(JSONObject record, JSONObject rest) {SQLiteDatabase db=getWritableDatabase();db.beginTransaction();try{if(record!=null&&record.optLong("durationMs")>0){upsertRecord(record);write("lastFinished",record);}write("active",null);write("rest",rest);db.setTransactionSuccessful();}finally{db.endTransaction();}}
 
-    synchronized JSONObject snapshot() throws JSONException {
-        SQLiteDatabase db = getWritableDatabase();
-        db.beginTransaction();
-        try {
+    static JSONObject snapshot(Backend backend) throws JSONException {
+        JSONObject[] result = new JSONObject[1];
+        backend.runInTransaction(() -> {
             JSONObject documents = new JSONObject();
             JSONArray records = new JSONArray();
-            try (Cursor c = db.rawQuery("SELECT key,value FROM documents", null)) {
-                while (c.moveToNext()) documents.put(c.getString(0), new JSONObject(c.getString(1)));
+            for (Map.Entry<String, JSONObject> entry : backend.allDocuments().entrySet()) {
+                documents.put(entry.getKey(), entry.getValue());
             }
-            try (Cursor c = db.rawQuery("SELECT value FROM focus_records", null)) {
-                while (c.moveToNext()) records.put(new JSONObject(c.getString(0)));
+            for (Map.Entry<String, JSONObject> entry : backend.allRecords()) {
+                records.put(entry.getValue());
             }
-            db.setTransactionSuccessful();
-            return new JSONObject().put("documents", documents).put("records", records);
-        } finally { db.endTransaction(); }
+            result[0] = new JSONObject().put("documents", documents).put("records", records);
+        });
+        return result[0];
     }
 
-    synchronized void restoreSnapshot(JSONObject snapshot) throws JSONException {
+    synchronized JSONObject snapshot() throws JSONException {
+        return snapshot(sqliteBackend);
+    }
+
+    static void restoreSnapshot(Backend backend, JSONObject snapshot) throws JSONException {
         JSONObject documents = snapshot.getJSONObject("documents");
         JSONArray records = snapshot.getJSONArray("records");
         JSONObject data = documents.optJSONObject("data");
@@ -74,20 +196,25 @@ final class LocalStore extends SQLiteOpenHelper implements FocusEngine.Store, Lo
             if (records.getJSONObject(i).optString("id").isEmpty())
                 throw new IllegalArgumentException("恢复副本记录损坏");
         }
-        java.util.Iterator<String> keys = documents.keys();
+        Iterator<String> keys = documents.keys();
         while (keys.hasNext()) documents.getJSONObject(keys.next());
-        SQLiteDatabase db = getWritableDatabase();
-        db.beginTransaction();
-        try {
-            db.delete("documents", null, null);
-            db.delete("focus_records", null, null);
-            keys = documents.keys();
-            while (keys.hasNext()) {
-                String key = keys.next();
-                if (key.equals("data") || key.equals("lockHistory")) write(key, documents.getJSONObject(key));
+        backend.runInTransaction(() -> {
+            backend.clearDocuments();
+            backend.clearRecords();
+            Iterator<String> docKeys = documents.keys();
+            while (docKeys.hasNext()) {
+                String key = docKeys.next();
+                if ("data".equals(key)) backend.writeDoc(key, copyWithoutRecords(documents.getJSONObject(key)));
+                else if ("lockHistory".equals(key)) backend.writeDoc(key, documents.getJSONObject(key));
             }
-            for (int i = 0; i < records.length(); i++) upsertRecord(records.getJSONObject(i));
-            db.setTransactionSuccessful();
-        } finally { db.endTransaction(); }
+            for (int i = 0; i < records.length(); i++) {
+                JSONObject record = records.getJSONObject(i);
+                backend.upsertRecord(record.optString("id"), record);
+            }
+        });
+    }
+
+    synchronized void restoreSnapshot(JSONObject snapshot) throws JSONException {
+        restoreSnapshot(sqliteBackend, snapshot);
     }
 }
