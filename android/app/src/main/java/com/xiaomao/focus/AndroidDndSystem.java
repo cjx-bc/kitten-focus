@@ -6,12 +6,11 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.net.Uri;
 import android.os.Build;
-import android.os.Parcel;
 import android.service.notification.Condition;
 import android.service.notification.ZenPolicy;
-import android.util.Base64;
 import androidx.annotation.ChecksSdkIntAtLeast;
 import androidx.annotation.RequiresApi;
+import org.json.JSONObject;
 import java.util.Map;
 
 /** Original implementation using rule-local Android APIs, never the global DND setters. */
@@ -95,15 +94,165 @@ final class AndroidDndSystem implements DndSystem {
             if (state == Condition.STATE_TRUE) active = true;
             else if (state == Condition.STATE_FALSE) active = false;
         }
-        // Persist the exact app-owned rule definition; an edited rule is never overwritten.
-        Parcel parcel = Parcel.obtain();
-        String fingerprint;
-        try {
-            rule.writeToParcel(parcel, 0);
-            fingerprint = Base64.encodeToString(parcel.marshall(), Base64.NO_WRAP);
-        } finally { parcel.recycle(); }
+        // Persist deterministic public business fields instead of Parcel bytes so OS OTA upgrades
+        // never invalidate an unedited rule's fingerprint.
+        String fingerprint = ruleFingerprint(rule);
         return new Rule(id, rule.getConditionId() == null ? "" : rule.getConditionId().toString(),
             fingerprint, original, rule.isEnabled(), active);
+    }
+
+    @RequiresApi(Build.VERSION_CODES.Q)
+    static String ruleFingerprint(AutomaticZenRule rule) {
+        String conditionId = rule.getConditionId() == null ? null : rule.getConditionId().toString();
+        String configurationActivity = rule.getConfigurationActivity() == null ? null : rule.getConfigurationActivity().flattenToString();
+        return ruleFingerprint(
+            rule.getName(),
+            conditionId,
+            configurationActivity,
+            rule.getInterruptionFilter(),
+            rule.isEnabled(),
+            PolicySnapshot.from(rule.getZenPolicy())
+        );
+    }
+
+    static String ruleFingerprint(
+            String name,
+            String conditionId,
+            String configurationActivity,
+            int interruptionFilter,
+            boolean enabled,
+            PolicySnapshot policy) {
+        StringBuilder sb = new StringBuilder(256);
+        sb.append("v1|name=").append(quoteField(name))
+            .append("|conditionId=").append(quoteField(conditionId))
+            .append("|configurationActivity=").append(quoteField(configurationActivity))
+            .append("|interruptionFilter=").append(interruptionFilter)
+            .append("|enabled=").append(enabled)
+            .append("|policy=");
+        if (policy == null) {
+            sb.append("null");
+        } else {
+            sb.append('{')
+                .append("calls=").append(policy.calls)
+                .append(",callSenders=").append(policy.callSenders)
+                .append(",repeatCallers=").append(policy.repeatCallers)
+                .append(",alarms=").append(policy.alarms)
+                .append(",media=").append(policy.media)
+                .append(",messages=").append(policy.messages)
+                .append(",messageSenders=").append(policy.messageSenders)
+                .append(",events=").append(policy.events)
+                .append(",reminders=").append(policy.reminders)
+                .append(",system=").append(policy.system)
+                .append(",visualAmbient=").append(policy.visualAmbient)
+                .append(",visualBadge=").append(policy.visualBadge)
+                .append(",visualFullScreenIntent=").append(policy.visualFullScreenIntent)
+                .append(",visualLights=").append(policy.visualLights)
+                .append(",visualNotificationList=").append(policy.visualNotificationList)
+                .append(",visualPeek=").append(policy.visualPeek)
+                .append(",visualStatusBar=").append(policy.visualStatusBar)
+                .append(",conversations=").append(policy.conversations)
+                .append(",conversationSenders=").append(policy.conversationSenders)
+                .append(",priorityChannelsAllowed=").append(policy.priorityChannelsAllowed)
+                .append('}');
+        }
+        return sb.toString();
+    }
+
+    private static String quoteField(String value) {
+        return value == null ? "null" : JSONObject.quote(value);
+    }
+
+    static final class PolicySnapshot {
+        final int calls;
+        final int callSenders;
+        final int repeatCallers;
+        final int alarms;
+        final int media;
+        final int messages;
+        final int messageSenders;
+        final int events;
+        final int reminders;
+        final int system;
+        final int visualAmbient;
+        final int visualBadge;
+        final int visualFullScreenIntent;
+        final int visualLights;
+        final int visualNotificationList;
+        final int visualPeek;
+        final int visualStatusBar;
+        final int conversations;
+        final int conversationSenders;
+        final int priorityChannelsAllowed;
+
+        PolicySnapshot(
+                int calls,
+                int callSenders,
+                int repeatCallers,
+                int alarms,
+                int media,
+                int messages,
+                int messageSenders,
+                int events,
+                int reminders,
+                int system,
+                int visualAmbient,
+                int visualBadge,
+                int visualFullScreenIntent,
+                int visualLights,
+                int visualNotificationList,
+                int visualPeek,
+                int visualStatusBar,
+                int conversations,
+                int conversationSenders,
+                int priorityChannelsAllowed) {
+            this.calls = calls;
+            this.callSenders = callSenders;
+            this.repeatCallers = repeatCallers;
+            this.alarms = alarms;
+            this.media = media;
+            this.messages = messages;
+            this.messageSenders = messageSenders;
+            this.events = events;
+            this.reminders = reminders;
+            this.system = system;
+            this.visualAmbient = visualAmbient;
+            this.visualBadge = visualBadge;
+            this.visualFullScreenIntent = visualFullScreenIntent;
+            this.visualLights = visualLights;
+            this.visualNotificationList = visualNotificationList;
+            this.visualPeek = visualPeek;
+            this.visualStatusBar = visualStatusBar;
+            this.conversations = conversations;
+            this.conversationSenders = conversationSenders;
+            this.priorityChannelsAllowed = priorityChannelsAllowed;
+        }
+
+        @RequiresApi(Build.VERSION_CODES.Q)
+        static PolicySnapshot from(ZenPolicy policy) {
+            if (policy == null) return null;
+            return new PolicySnapshot(
+                policy.getPriorityCategoryCalls(),
+                policy.getPriorityCallSenders(),
+                policy.getPriorityCategoryRepeatCallers(),
+                policy.getPriorityCategoryAlarms(),
+                policy.getPriorityCategoryMedia(),
+                policy.getPriorityCategoryMessages(),
+                policy.getPriorityMessageSenders(),
+                policy.getPriorityCategoryEvents(),
+                policy.getPriorityCategoryReminders(),
+                policy.getPriorityCategorySystem(),
+                policy.getVisualEffectAmbient(),
+                policy.getVisualEffectBadge(),
+                policy.getVisualEffectFullScreenIntent(),
+                policy.getVisualEffectLights(),
+                policy.getVisualEffectNotificationList(),
+                policy.getVisualEffectPeek(),
+                policy.getVisualEffectStatusBar(),
+                Build.VERSION.SDK_INT >= 30 ? policy.getPriorityCategoryConversations() : ZenPolicy.STATE_UNSET,
+                Build.VERSION.SDK_INT >= 30 ? policy.getPriorityConversationSenders() : ZenPolicy.CONVERSATION_SENDERS_UNSET,
+                Build.VERSION.SDK_INT >= 35 ? policy.getPriorityChannelsAllowed() : ZenPolicy.STATE_UNSET
+            );
+        }
     }
 
     public void activate(String id, String condition) {

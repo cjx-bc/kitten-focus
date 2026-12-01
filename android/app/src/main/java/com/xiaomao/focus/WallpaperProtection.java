@@ -14,7 +14,10 @@ final class WallpaperProtection {
     private final WallpaperSystem system;
     private final SessionClock clock;
     WallpaperProtection(Context context, String database, SessionClock clock, WallpaperSystem system) {
-        preferences = context.getSharedPreferences("catfocus-wallpaper-" + database, Context.MODE_PRIVATE);
+        this(context.getSharedPreferences("catfocus-wallpaper-" + database, Context.MODE_PRIVATE), clock, system);
+    }
+    WallpaperProtection(SharedPreferences preferences, SessionClock clock, WallpaperSystem system) {
+        this.preferences = preferences;
         this.system = system; this.clock = clock;
     }
     static boolean requested(JSONObject session) {
@@ -27,6 +30,20 @@ final class WallpaperProtection {
     private void save(JSONObject value) {
         if (!preferences.edit().putString("journal", value.toString()).commit())
             throw new IllegalStateException("无法保存壁纸原状态与恢复责任，未继续修改系统壁纸");
+    }
+    private boolean clearStalePickerIfDead(JSONObject value) throws JSONException {
+        if (!value.optBoolean("pickerOpen") || system.isPickerAlive(value.optString("pickerToken"))) return false;
+        value.put("pickerOpen", false).put("preview", false);
+        save(value);
+        return true;
+    }
+    private JSONObject journalClearingStalePicker(boolean settlePendingIfDead) throws JSONException {
+        JSONObject value = journal();
+        if (clearStalePickerIfDead(value) && settlePendingIfDead && value.optBoolean("pending")) {
+            restore(null);
+            return journal();
+        }
+        return value;
     }
     private static boolean sameHome(JSONObject a, JSONObject b) {
         return a != null && b != null && a.optInt("homeId", -1) >= 0 && a.optInt("homeId") == b.optInt("homeId")
@@ -54,7 +71,7 @@ final class WallpaperProtection {
         if (value.optBoolean("preview")) save(value.put("preview", false));
     }
     void importOriginal(String uri, boolean lock) throws JSONException {
-        JSONObject value = journal();
+        JSONObject value = journalClearingStalePicker(true);
         if (value.optBoolean("pending") || value.optBoolean("pickerOpen")) throw new IllegalStateException("请先完成本轮壁纸恢复，再更换原图来源");
         String field = lock ? "lockSource" : "homeSource";
         // Invalidate the old source receipt before replacing its bounded private file.
@@ -74,7 +91,7 @@ final class WallpaperProtection {
         return sameHome(identity, original) && sameLock(identity, original) && system.sourceAvailable(value.optString(field));
     }
     void prepare(boolean limitsAccepted, boolean originalMatches) throws JSONException {
-        JSONObject old = journal();
+        JSONObject old = journalClearingStalePicker(true);
         if (old.optBoolean("pending") || old.optBoolean("pickerOpen")) throw new IllegalStateException("上一轮壁纸或系统选择器仍待处理，请先关闭选择器并重试恢复");
         if (!limitsAccepted || !originalMatches) throw new IllegalStateException("请先确认原状态及裁剪、动态壁纸设置和系统确认限制");
         if (!system.supported()) throw new IllegalStateException("本机不支持设置动态壁纸或系统策略禁止修改");
@@ -100,7 +117,7 @@ final class WallpaperProtection {
     }
     void checkStart(JSONObject active) throws JSONException {
         if (!requested(active)) return;
-        JSONObject value = journal();
+        JSONObject value = journalClearingStalePicker(true);
         if (value.optBoolean("pending") || value.optBoolean("pickerOpen")) throw new IllegalStateException("上一轮壁纸或系统选择器仍待处理，不能覆盖旧恢复责任");
         if (!value.optBoolean("prepared")) throw new IllegalStateException("请先在提升强制性选项中保存可恢复的原壁纸并确认限制");
         try {
@@ -116,7 +133,7 @@ final class WallpaperProtection {
         catch (Exception error) { throw new IllegalStateException(message(error), error); }
     }
     void synchronize(JSONObject active) throws JSONException {
-        JSONObject value = journal();
+        JSONObject value = journalClearingStalePicker(false);
         if (!round(active, value)) {
             if (value.optBoolean("pending")) { restore(active); return; }
             if (!requested(active) || active.optInt("bootId") != clock.boot()) return;
@@ -150,7 +167,7 @@ final class WallpaperProtection {
         }
     }
     void requestPicker(JSONObject active, boolean original) throws JSONException {
-        JSONObject value = journal();
+        JSONObject value = journalClearingStalePicker(false);
         if (original) {
             restore(active); value = journal();
             if (!value.optBoolean("pending")) return;
@@ -188,7 +205,7 @@ final class WallpaperProtection {
         } catch (Exception error) { save(value.put("phase", "failed").put("error", message(error))); }
     }
     void restore(JSONObject active) throws JSONException {
-        JSONObject value = journal();
+        JSONObject value = journalClearingStalePicker(false);
         if (!value.has("sessionId")) return;
         save(value.put("withdrawn", true));
         if (!value.optBoolean("pending")) return;
@@ -263,7 +280,7 @@ final class WallpaperProtection {
     }
     void confirmManualRecovery(boolean acknowledged) throws JSONException {
         if (!acknowledged) throw new IllegalStateException("请先在系统中核对原状态，再确认手动恢复");
-        JSONObject value = journal();
+        JSONObject value = journalClearingStalePicker(false);
         if (value.optBoolean("pickerOpen")) throw new IllegalStateException("请先完成或关闭本轮系统选择器，不能确认仍可能产生变更的恢复");
         try {
             JSONObject current = system.current(), owned = value.optJSONObject("owned");
@@ -284,12 +301,14 @@ final class WallpaperProtection {
         if (phase.equals("active") && !verified) {
             phase = "failed"; error = "本轮会话或实际壁纸身份已变化，辅助未核验；请协调恢复，当前后续选择保持";
         }
-        if (phase.equals("requested") && value.optBoolean("preview") && !selected) phase = "picker_preview";
+        boolean pickerOpen = value.optBoolean("pickerOpen") && system.isPickerAlive(value.optString("pickerToken"));
+        boolean preview = pickerOpen && value.optBoolean("preview");
+        if (phase.equals("requested") && preview && !selected) phase = "picker_preview";
         return new JSONObject().put("supported", system.supported()).put("requested", requested(active))
             .put("phase", phase).put("selected", selected).put("lockSelected", lockSelected)
             .put("active", verified).put("verified", verified).put("current", current)
-            .put("prepared", value.optBoolean("prepared")).put("pickerOpen", value.optBoolean("pickerOpen"))
-            .put("preview", value.optBoolean("preview"))
+            .put("prepared", value.optBoolean("prepared")).put("pickerOpen", pickerOpen)
+            .put("preview", preview)
             .put("recoveryPending", value.optBoolean("pending") && !verified)
             .put("withdrawn", value.optBoolean("withdrawn")).put("error", error)
             .put("homeSourceAvailable", system.sourceAvailable(value.optString("homeSource")))
