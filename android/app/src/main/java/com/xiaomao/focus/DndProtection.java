@@ -13,9 +13,14 @@ final class DndProtection {
     private final String packageName;
 
     DndProtection(Context context, String databaseName, DndSystem system) {
+        this(context.getSharedPreferences("catfocus-dnd-" + databaseName, Context.MODE_PRIVATE),
+            context.getPackageName(), system);
+    }
+
+    DndProtection(SharedPreferences preferences, String packageName, DndSystem system) {
         this.system = system;
-        this.packageName = context.getPackageName();
-        preferences = context.getSharedPreferences("catfocus-dnd-" + databaseName, Context.MODE_PRIVATE);
+        this.packageName = packageName;
+        this.preferences = preferences;
     }
 
     private JSONObject journal() throws JSONException {

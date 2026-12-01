@@ -26,8 +26,17 @@ final class AndroidWallpaperSystem implements WallpaperSystem {
     }
     public String ownComponent() { return context.getPackageName() + "/com.xiaomao.focus.FocusWallpaperService"; }
     public void openPicker(String component, String pickerToken) {
-        context.startActivity(new Intent(context, WallpaperConfirmationActivity.class)
-            .putExtra("component", component).putExtra("pickerToken", pickerToken).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        WallpaperConfirmationActivity.markPickerLaunching(pickerToken);
+        try {
+            context.startActivity(new Intent(context, WallpaperConfirmationActivity.class)
+                .putExtra("component", component).putExtra("pickerToken", pickerToken).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        } catch (RuntimeException error) {
+            WallpaperConfirmationActivity.markPickerLaunchFailed(pickerToken);
+            throw error;
+        }
+    }
+    public boolean isPickerAlive(String pickerToken) {
+        return WallpaperConfirmationActivity.isPickerAlive(pickerToken);
     }
     public JSONObject current() throws Exception {
         WallpaperInfo home = manager.getWallpaperInfo();
