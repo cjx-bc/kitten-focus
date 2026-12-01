@@ -211,29 +211,73 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
+    interface WebEventTarget {
+        boolean isAlive();
+        void post(Runnable task);
+        void evaluateJavascript(String script);
+    }
+
+    static void dispatchWebEvent(WebEventTarget target, String eventName) {
+        if (target == null || !target.isAlive() || eventName == null) return;
+        target.post(() -> {
+            if (!target.isAlive()) return;
+            target.evaluateJavascript("window.dispatchEvent(new Event('" + eventName + "'))");
+        });
+    }
+
+    private void dispatchWebEvent(String eventName) {
+        com.getcapacitor.Bridge bridge = getBridge();
+        android.webkit.WebView initialWebView = bridge == null ? null : bridge.getWebView();
+        if (initialWebView == null || isFinishing() || isDestroyed()) return;
+        dispatchWebEvent(new WebEventTarget() {
+            @Override
+            public boolean isAlive() {
+                if (isFinishing() || isDestroyed()) return false;
+                com.getcapacitor.Bridge currentBridge = getBridge();
+                return currentBridge != null && currentBridge.getWebView() != null;
+            }
+
+            @Override
+            public void post(Runnable task) {
+                initialWebView.post(task);
+            }
+
+            @Override
+            public void evaluateJavascript(String script) {
+                com.getcapacitor.Bridge currentBridge = getBridge();
+                android.webkit.WebView currentWebView = currentBridge == null ? null : currentBridge.getWebView();
+                if (currentWebView != null) {
+                    currentWebView.evaluateJavascript(script, null);
+                }
+            }
+        }, eventName);
+    }
+
     @Override
     protected void onNewIntent(Intent intent) {
         restrictOrdinaryEntry(intent);
         super.onNewIntent(intent);
         setIntent(intent);
-        if (intent.getBooleanExtra("returnToFocus", false) && getBridge() != null)
-            getBridge().getWebView().post(() -> getBridge().getWebView().evaluateJavascript(
-                "window.dispatchEvent(new Event('focus-return-request'))", null));
+        if (intent == null) return;
         if (intent.getBooleanExtra("returnToFocus", false)) {
+            dispatchWebEvent("focus-return-request");
             // A transient launcher surface can keep this Activity focused throughout
             // onNewIntent. Sample the actual OS focus after its transition settles;
             // raising the task or receiving the intent alone never confirms success.
-            View decor = getWindow().getDecorView();
-            for (long delay : new long[]{100, 400, 1000}) decor.postDelayed(() -> {
-                if (!isFinishing() && !isDestroyed() && decor.hasWindowFocus()) observeNavigationFocus();
-            }, delay);
+            android.view.Window window = getWindow();
+            View decor = window == null ? null : window.getDecorView();
+            if (decor != null) {
+                for (long delay : new long[]{100, 400, 1000}) decor.postDelayed(() -> {
+                    if (!isFinishing() && !isDestroyed() && decor.hasWindowFocus()) observeNavigationFocus();
+                }, delay);
+            }
         }
-        if (intent.getBooleanExtra("openRecovery", false) && getBridge() != null)
-            getBridge().getWebView().post(() -> getBridge().getWebView().evaluateJavascript(
-                "window.dispatchEvent(new Event('recovery-return-request'))", null));
-        if (intent.getBooleanExtra("returnToLock", false) && getBridge() != null)
-            getBridge().getWebView().post(() -> getBridge().getWebView().evaluateJavascript(
-                "window.dispatchEvent(new Event('lock-return-request'))", null));
+        if (intent.getBooleanExtra("openRecovery", false)) {
+            dispatchWebEvent("recovery-return-request");
+        }
+        if (intent.getBooleanExtra("returnToLock", false)) {
+            dispatchWebEvent("lock-return-request");
+        }
     }
 
     private void restrictOrdinaryEntry(Intent intent) {

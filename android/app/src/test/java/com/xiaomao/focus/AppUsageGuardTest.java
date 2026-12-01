@@ -59,4 +59,46 @@ public class AppUsageGuardTest {
         assertTrue(AppUsageGuard.canRestrictApps(true, true, false, false));
         assertFalse(AppUsageGuard.canRestrictApps(false, true, false, false));
     }
+
+    @Test
+    public void foregroundTrackerRecoversAfterBackwardWallClockJump() {
+        UsageAppMonitor.ForegroundTracker tracker = new UsageAppMonitor.ForegroundTracker();
+        tracker.applyEvent(UsageAppMonitor.ForegroundTracker.FOREGROUND_EVENT, "com.example.video", "Player", 1_000_000L, false);
+        assertEquals("com.example.video", tracker.currentPackage());
+
+        // Forward or steady wall clock does not reset the cursor
+        assertFalse(tracker.resetIfClockMovedBackward(1_000_500L));
+        assertEquals("com.example.video", tracker.currentPackage());
+
+        // Backward wall-clock jump resets cursor so subsequent events at the earlier time are accepted
+        assertTrue(tracker.resetIfClockMovedBackward(500_000L));
+        assertEquals("", tracker.currentPackage());
+        assertEquals(0L, tracker.lastEventTimestampMs());
+
+        tracker.applyEvent(UsageAppMonitor.ForegroundTracker.FOREGROUND_EVENT, "com.example.browser", "Main", 500_100L, false);
+        assertEquals("com.example.browser", tracker.currentPackage());
+        assertEquals(500_100L, tracker.lastEventTimestampMs());
+    }
+
+    @Test
+    public void monitorGateBlocksInFlightDispatchAfterStopOrRestart() {
+        UsageAppMonitor.MonitorGate gate = new UsageAppMonitor.MonitorGate();
+        long firstGen = gate.startSession();
+        assertTrue(gate.isActive(firstGen));
+
+        int[] dispatches = {0};
+        assertTrue(gate.dispatchIfActive(firstGen, () -> dispatches[0]++));
+        assertEquals(1, dispatches[0]);
+
+        gate.stopSession();
+        assertFalse(gate.isActive(firstGen));
+        assertFalse(gate.dispatchIfActive(firstGen, () -> dispatches[0]++));
+        assertEquals(1, dispatches[0]);
+
+        long secondGen = gate.startSession();
+        assertTrue(secondGen > firstGen);
+        assertFalse(gate.dispatchIfActive(firstGen, () -> dispatches[0]++));
+        assertTrue(gate.dispatchIfActive(secondGen, () -> dispatches[0]++));
+        assertEquals(2, dispatches[0]);
+    }
 }

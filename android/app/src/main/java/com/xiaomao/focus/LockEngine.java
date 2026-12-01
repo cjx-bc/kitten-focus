@@ -8,10 +8,43 @@ import java.util.UUID;
 
 /** Independent countdowns share the native active owner, never focus records. */
 final class LockEngine {
-    private final Context context; private final LocalStore store; private final SessionClock clock;
-    LockEngine(Context context, LocalStore store, SessionClock clock) {
-        this.context = context.getApplicationContext(); this.store = store; this.clock = clock;
+    interface Store {
+        JSONObject read(String key) throws JSONException;
+        void write(String key, JSONObject value);
+        void finishLock(JSONObject record) throws JSONException;
     }
+
+    interface SideEffects {
+        void scheduleFocus(JSONObject session);
+        void showFocus(JSONObject session, long elapsedMs);
+        void cancelFocus();
+        void showLockFinished(JSONObject session);
+    }
+
+    private final Store store;
+    private final SessionClock clock;
+    private final SideEffects effects;
+
+    LockEngine(Context context, LocalStore store, SessionClock clock) {
+        this(store, clock, androidEffects(context));
+    }
+
+    LockEngine(Store store, SessionClock clock, SideEffects effects) {
+        this.store = store;
+        this.clock = clock;
+        this.effects = effects;
+    }
+
+    private static SideEffects androidEffects(Context context) {
+        final Context app = context.getApplicationContext();
+        return new SideEffects() {
+            public void scheduleFocus(JSONObject session) { Reminders.scheduleFocus(app, session); }
+            public void showFocus(JSONObject session, long elapsedMs) { Reminders.showFocus(app, session, elapsedMs); }
+            public void cancelFocus() { Reminders.cancelFocus(app); }
+            public void showLockFinished(JSONObject session) { Reminders.showLockFinished(app, session); }
+        };
+    }
+
     static boolean owns(JSONObject session) { return session != null && "lock".equals(session.optString("kind")); }
     JSONObject configuration(String id) throws JSONException {
         JSONObject data = store.read("data"); JSONArray rows = data == null ? null : data.optJSONArray("lockConfigurations");
@@ -37,7 +70,7 @@ final class LockEngine {
     }
     JSONObject start(JSONObject session) throws JSONException {
         store.write("active", session);
-        Reminders.scheduleFocus(context, session); Reminders.showFocus(context, session, 0);
+        effects.scheduleFocus(session); effects.showFocus(session, 0);
         return observe();
     }
     private boolean interrupted(JSONObject session) { return session.optInt("bootId") != clock.boot() || clock.mono() < session.optLong("anchorMono"); }
@@ -58,8 +91,9 @@ final class LockEngine {
     }
     JSONObject action(String action, boolean confirmed) throws JSONException {
         JSONObject session = store.read("active");
+        boolean readOnlyAction = "read".equals(action) || "reconcile".equals(action);
         if (!owns(session)) {
-            if (!action.equals("read") && !action.equals("finish")) throw new IllegalArgumentException("锁机操作无效");
+            if (!readOnlyAction && !action.equals("finish")) throw new IllegalArgumentException("锁机操作无效");
             return observe();
         }
         boolean interrupted = interrupted(session);
@@ -68,8 +102,8 @@ final class LockEngine {
             long resumed = FocusEngine.resumedElapsedAfterReboot(session, epoch);
             session.put("elapsedMs", resumed).put("bootId", clock.boot()).put("anchorMono", mono).put("anchorEpoch", epoch);
             store.write("active", session);
-            Reminders.scheduleFocus(context, session);
-            Reminders.showFocus(context, session, resumed);
+            effects.scheduleFocus(session);
+            effects.showFocus(session, resumed);
             return observe();
         }
         boolean expiredAfterReboot = interrupted && session.optBoolean("rebootResume") && session.optBoolean("strictMode")
@@ -79,9 +113,9 @@ final class LockEngine {
         }
         long elapsed = expiredAfterReboot ? session.optLong("targetMs") : elapsed(session);
         boolean reached = elapsed >= session.optLong("targetMs");
-        if (!action.equals("read") && session.optBoolean("strictMode") && !interrupted && !reached)
+        if (!readOnlyAction && session.optBoolean("strictMode") && !interrupted && !reached)
             throw new IllegalStateException("严格锁机不能暂停、取消或提前解除；请等待本轮到期，帮助和故障恢复仍可进入");
-        if (!action.equals("read") && !action.equals("finish")) throw new IllegalArgumentException("锁机操作无效");
+        if (!readOnlyAction && !action.equals("finish")) throw new IllegalArgumentException("锁机操作无效");
         if (action.equals("finish") && !confirmed && !interrupted && !reached)
             throw new IllegalStateException("提前解除锁机需要确认；取消后本轮继续");
         if (interrupted || reached || action.equals("finish")) {
@@ -89,14 +123,22 @@ final class LockEngine {
             for (String key : new String[]{"id", "configurationId", "title", "targetMs", "startedAt"}) record.put(key, session.get(key));
             record.put("durationMs", elapsed).put("status", interrupted ? "interrupted" : reached ? "completed" : "early")
                 .put("endedAt", interrupted ? session.optLong("anchorEpoch") : reached ? session.optLong("startedAt") + session.optLong("targetMs") : clock.epoch());
-            store.finishLock(record); Reminders.cancelFocus(context);
-            if (reached) Reminders.showLockFinished(context, session);
+            store.finishLock(record); effects.cancelFocus();
+            if (reached) effects.showLockFinished(session);
         } else {
-            if (clock.mono() - session.optLong("anchorMono") >= 5000) {
-                session.put("elapsedMs", elapsed).put("anchorMono", clock.mono()).put("anchorEpoch", clock.epoch());
-                store.write("active", session);
+            if ("running".equals(session.optString("state"))) {
+                long monoDelta = Math.max(0L, mono - session.optLong("anchorMono"));
+                boolean wallClockJumped = Math.abs((epoch - session.optLong("anchorEpoch")) - monoDelta) >= 1_000L;
+                boolean reconcileAction = "reconcile".equals(action);
+                if (monoDelta >= 5000 || wallClockJumped || reconcileAction) {
+                    session.put("elapsedMs", elapsed).put("anchorMono", mono).put("anchorEpoch", epoch);
+                    store.write("active", session);
+                }
+                if ((wallClockJumped || reconcileAction) && "countdown".equals(session.optString("mode"))) {
+                    effects.scheduleFocus(session);
+                }
             }
-            Reminders.showFocus(context, session, elapsed);
+            effects.showFocus(session, elapsed);
         }
         return observe();
     }

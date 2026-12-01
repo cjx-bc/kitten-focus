@@ -9,7 +9,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 import org.json.JSONException;
 
-final class LocalStore extends SQLiteOpenHelper implements FocusEngine.Store {
+final class LocalStore extends SQLiteOpenHelper implements FocusEngine.Store, LockEngine.Store {
     private static LocalStore instance;
     static synchronized LocalStore get(Context context) { if(instance == null) instance = new LocalStore(context.getApplicationContext()); return instance; }
     private LocalStore(Context context) { this(context, "xiaomao-focus.db"); }
@@ -34,7 +34,7 @@ final class LocalStore extends SQLiteOpenHelper implements FocusEngine.Store {
         }finally{db.endTransaction();}
     }
     synchronized void finish(JSONObject record) { finish(record, null); }
-    synchronized void finishLock(JSONObject record) throws JSONException {
+    @Override public synchronized void finishLock(JSONObject record) throws JSONException {
         SQLiteDatabase db = getWritableDatabase(); db.beginTransaction();
         try {
             JSONObject history = read("lockHistory"); JSONArray previous = history == null ? new JSONArray() : history.getJSONArray("records");

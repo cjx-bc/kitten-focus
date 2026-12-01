@@ -25,7 +25,43 @@ import java.util.Locale;
 
 /** The ordinary application restriction screen. All exits return to the owning focus. */
 public class FocusBlockActivity extends ComponentActivity {
+    static final class DialogSlot {
+        interface Handle {
+            boolean isShowing();
+            void dismiss();
+        }
+
+        private Handle current;
+
+        void replace(Handle next) {
+            dismiss();
+            current = next;
+        }
+
+        void clearIfMatch(Handle handle) {
+            if (current == handle) {
+                current = null;
+            }
+        }
+
+        void dismiss() {
+            Handle active = current;
+            current = null;
+            if (active != null && active.isShowing()) {
+                try {
+                    active.dismiss();
+                } catch (Exception ignored) {
+                }
+            }
+        }
+
+        boolean hasActive() {
+            return current != null;
+        }
+    }
+
     private final Handler handler = new Handler(Looper.getMainLooper());
+    private final DialogSlot dialogSlot = new DialogSlot();
     static final String TARGET_PACKAGE = "blockedPackage";
     private TextView title, time, state;
     private Button temporary;
@@ -112,9 +148,29 @@ public class FocusBlockActivity extends ComponentActivity {
     }
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent); setIntent(intent);
-        blockedPackage = intent.getStringExtra(TARGET_PACKAGE);
+        blockedPackage = intent == null ? "" : intent.getStringExtra(TARGET_PACKAGE);
         if (blockedPackage == null) blockedPackage = "";
         render();
+    }
+    @Override public void finish() {
+        dialogSlot.dismiss();
+        super.finish();
+    }
+    @Override protected void onDestroy() {
+        handler.removeCallbacks(refresh);
+        dialogSlot.dismiss();
+        super.onDestroy();
+    }
+    private void showTrackedDialog(AlertDialog.Builder builder) {
+        if (isFinishing() || isDestroyed()) return;
+        AlertDialog dialog = builder.create();
+        DialogSlot.Handle handle = new DialogSlot.Handle() {
+            @Override public boolean isShowing() { return dialog.isShowing(); }
+            @Override public void dismiss() { dialog.dismiss(); }
+        };
+        dialogSlot.replace(handle);
+        dialog.setOnDismissListener(d -> dialogSlot.clearIfMatch(handle));
+        dialog.show();
     }
     private int dp(int value) { return Math.round(value * getResources().getDisplayMetrics().density); }
     private TextView text(String value, int size, int color) {
@@ -176,11 +232,10 @@ public class FocusBlockActivity extends ComponentActivity {
         final String target = blockedPackage, owner = sessionId;
         final int[] choice = {0};
         final int[] minutes = {1, 3, 5};
-        new AlertDialog.Builder(this).setTitle("临时打开 " + appLabel(blockedPackage))
+        showTrackedDialog(new AlertDialog.Builder(this).setTitle("临时打开 " + appLabel(blockedPackage))
             .setSingleChoiceItems(new String[]{"1 分钟", "3 分钟", "5 分钟"}, 0, (dialog, which) -> choice[0] = which)
             .setNegativeButton("取消", null)
-            .setPositiveButton("打开应用", (dialog, which) -> grant(minutes[choice[0]], UUID.randomUUID().toString(), false, target, owner))
-            .show();
+            .setPositiveButton("打开应用", (dialog, which) -> grant(minutes[choice[0]], UUID.randomUUID().toString(), false, target, owner)));
     }
     private void grant(int minutes, String requestId, boolean confirmed, String target, String owner) {
         if (granting) return;
@@ -193,17 +248,17 @@ public class FocusBlockActivity extends ComponentActivity {
             if (outcome.equals("granted")) { finish(); return; }
             if (outcome.equals("confirmation-required")) {
                 JSONObject current = result.getJSONObject("state");
-                new AlertDialog.Builder(this).setTitle("结束上一个临时放行？")
+                showTrackedDialog(new AlertDialog.Builder(this).setTitle("结束上一个临时放行？")
                     .setMessage("将立即结束 " + current.optString("targetLabel") + " 的放行，然后打开 " + appLabel(target) + "。新放行成功后扣一次。")
                     .setNegativeButton("取消", null)
-                    .setPositiveButton("结束并打开", (dialog, which) -> grant(minutes, requestId, true, target, owner)).show();
+                    .setPositiveButton("结束并打开", (dialog, which) -> grant(minutes, requestId, true, target, owner)));
             } else {
-                new AlertDialog.Builder(this).setTitle("未能临时打开")
-                    .setMessage(result.optString("reason")).setPositiveButton("知道了", null).show();
+                showTrackedDialog(new AlertDialog.Builder(this).setTitle("未能临时打开")
+                    .setMessage(result.optString("reason")).setPositiveButton("知道了", null));
             }
         } catch (Exception error) {
-            new AlertDialog.Builder(this).setTitle("未能临时打开").setMessage("请返回后重试：" + error.getMessage())
-                .setPositiveButton("知道了", null).show();
+            showTrackedDialog(new AlertDialog.Builder(this).setTitle("未能临时打开").setMessage("请返回后重试：" + error.getMessage())
+                .setPositiveButton("知道了", null));
         } finally { granting = false; if (!isFinishing()) render(); }
     }
     private void returnToFocus() {
