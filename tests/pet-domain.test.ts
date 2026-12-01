@@ -432,6 +432,69 @@ describe('pet domain projection', () => {
     expect(getAnimalMeta('green-parrot').failTitle).toBe('完蛋！你的小鹦鹉挂了')
   })
 
+  it('preserves at least one representative of every present species when sampleEvenly trims >36 instances', () => {
+    const mon = Date.parse('2026-11-23T00:10:00+08:00')
+    const records: FocusRecord[] = Array.from({ length: 72 }, (_, idx) => {
+      let animalId: FocusRecord['animalId'] = 'black-cat'
+      if (idx === 66) animalId = 'yellow-chick'
+      else if (idx === 68) animalId = 'white-goose'
+      else if (idx === 67 || idx === 69) animalId = 'orange-cat'
+      return makeRecord({
+        id: `farm-${String(idx).padStart(2, '0')}`,
+        startedAt: mon + idx * 600_000,
+        durationMs: 25 * 60_000,
+        animalId,
+      })
+    })
+
+    const proj = projectPetDomain({ records, timeZone: 'Asia/Shanghai', now: mon })
+    const slice = proj.weekFarmSlice('2026-11-23')
+    expect(slice.weekTotalCount).toBe(72)
+    expect(slice.instances).toHaveLength(36)
+
+    const presentSpecies = new Set(slice.instances.map((inst) => inst.animalId))
+    expect(presentSpecies).toEqual(new Set(['black-cat', 'yellow-chick', 'white-goose', 'orange-cat']))
+  })
+
+  it('keeps weeklyFourColorMatrix accurate across out-of-week records and extreme timezone boundaries', () => {
+    const records: FocusRecord[] = [
+      // Far outside week (previous year and next year)
+      makeRecord({
+        id: 'old-year',
+        startedAt: Date.parse('2025-11-23T09:00:00Z'),
+        durationMs: 60 * 60_000,
+      }),
+      makeRecord({
+        id: 'next-year',
+        startedAt: Date.parse('2027-11-23T09:00:00Z'),
+        durationMs: 60 * 60_000,
+      }),
+      // UTC+14 Monday 00:15 (Sunday 10:15 UTC!) -> MUST still land in Monday hour 0 of week 2026-11-23
+      makeRecord({
+        id: 'kiritimati-mon',
+        startedAt: Date.parse('2026-11-22T10:15:00Z'),
+        endedAt: Date.parse('2026-11-22T10:45:00Z'),
+        durationMs: 30 * 60_000,
+        timeZone: 'Pacific/Kiritimati',
+        segments: [{ start: Date.parse('2026-11-22T10:15:00Z'), end: Date.parse('2026-11-22T10:45:00Z') }],
+      }),
+      // UTC-12 Sunday 23:15 (Monday 11:15 UTC next week!) -> MUST still land in Sunday hour 23 of week 2026-11-23
+      makeRecord({
+        id: 'gmt12-sun',
+        startedAt: Date.parse('2026-11-30T11:15:00Z'),
+        endedAt: Date.parse('2026-11-30T11:45:00Z'),
+        durationMs: 30 * 60_000,
+        timeZone: 'Etc/GMT+12',
+        segments: [{ start: Date.parse('2026-11-30T11:15:00Z'), end: Date.parse('2026-11-30T11:45:00Z') }],
+      }),
+    ]
+
+    const proj = projectPetDomain({ records, timeZone: 'UTC', now: Date.parse('2026-11-25T12:00:00Z') })
+    const matrix = proj.weeklyFourColorMatrix('2026-11-23')
+    expect(matrix[0]![0]).toMatchObject({ date: '2026-11-23', hour: 0, state: 'focus', focusMs: 30 * 60_000 })
+    expect(matrix[6]![23]).toMatchObject({ date: '2026-11-29', hour: 23, state: 'focus', focusMs: 30 * 60_000 })
+  })
+
   it('aligns D3 Warm Ink stage descriptions without changing ids, thresholds, or failTitles', () => {
     expect(getAnimalMeta('pixel-bird').stages[2]).toBe('方块墨绘肥啾')
     expect(getAnimalMeta('green-parrot').stages[0]).toBe('白羽红冠团')

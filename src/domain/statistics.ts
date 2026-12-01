@@ -3,13 +3,33 @@ import { addDays, dateKey, intervalBuckets, localDate, zoneDate, zoneHour } from
 
 const DAY_MS = 86_400_000
 
-function rangeEpochBounds(from: string, to: string): [number, number] {
+export function rangeEpochBounds(from: string, to: string): [number, number] {
   const parsedMin = from === '0000-01-01' ? -Infinity : Date.parse(`${from}T00:00:00Z`) - DAY_MS
   const parsedMax = to === '9999-12-31' ? Infinity : Date.parse(`${to}T23:59:59.999Z`) + DAY_MS
   return [
     Number.isFinite(parsedMin) ? parsedMin : -Infinity,
     Number.isFinite(parsedMax) ? parsedMax : Infinity,
   ]
+}
+
+export function recordTouchesRange(
+  record: FocusRecord,
+  from: string,
+  to: string,
+  bounds: [number, number] = rangeEpochBounds(from, to),
+): boolean {
+  const [minEpoch, maxEpoch] = bounds
+  if (record.source !== 'manual' && record.startedAt >= minEpoch && record.startedAt <= maxEpoch) {
+    const startDate = zoneDate(record.startedAt, record.timeZone)
+    if (startDate >= from && startDate <= to) return true
+  }
+  for (const segment of record.segments) {
+    if (segment.end <= segment.start || segment.end <= minEpoch || segment.start > maxEpoch) continue
+    const segStartDate = zoneDate(segment.start, record.timeZone)
+    const segEndDate = zoneDate(segment.end - 1, record.timeZone)
+    if (segStartDate <= to && segEndDate >= from) return true
+  }
+  return false
 }
 
 export interface TodayItemSummary {

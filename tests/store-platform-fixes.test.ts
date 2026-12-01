@@ -269,6 +269,7 @@ describe('app store resilience fixes', () => {
     const { useApp } = await import('../src/stores/app')
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     mocks.syncReminders.mockRejectedValueOnce(new Error('通知服务不可用'))
+    mocks.focusAction.mockResolvedValue({ session: makeSession('active-init'), elapsedMs: 1000 })
     const app = useApp()
 
     await app.init()
@@ -298,6 +299,12 @@ describe('app store resilience fixes', () => {
     expect(app.ready).toBe(true)
     expect(app.error).toBe('')
 
+    // Idle after restore: no redundant polling until a session starts
+    const idleCalls = mocks.focusAction.mock.calls.length
+    await vi.advanceTimersByTimeAsync(800)
+    expect(mocks.focusAction.mock.calls.length).toBe(idleCalls)
+
+    await app.start(null, 'countdown', 25)
     const callsBefore = mocks.focusAction.mock.calls.length
     await vi.advanceTimersByTimeAsync(800)
     expect(mocks.focusAction.mock.calls.length).toBeGreaterThan(callsBefore)

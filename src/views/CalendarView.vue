@@ -142,9 +142,23 @@ const currentWeek = computed(() =>
   currentSemester.value ? semesterWeek(currentSemester.value.startDate, day.value) : 0,
 )
 const dayItems = computed(() => occurrences(app.data, day.value, day.value)),
-  weekCourses = computed(() =>
-    occurrences(app.data, week.value[0]!, week.value[6]!).filter((o) => o.kind === 'course'),
-  )
+  weekOccurrences = computed(() => occurrences(app.data, week.value[0]!, week.value[6]!)),
+  weekCourses = computed(() => weekOccurrences.value.filter((o) => o.kind === 'course')),
+  weekOccurrenceDates = computed(() => {
+    const set = new Set<string>()
+    const bounds = week.value.map((date) => ({
+      date,
+      dayStart: `${date}T00:00`,
+      nextDayStart: `${addDays(date, 1)}T00:00`,
+    }))
+    for (const o of weekOccurrences.value) {
+      for (const b of bounds) {
+        if (o.start < b.nextDayStart && o.end > b.dayStart) set.add(b.date)
+      }
+    }
+    return set
+  }),
+  themeNameMap = computed(() => new Map(app.themes.map((t) => [t.id, t.name])))
 function segmentTouchesDay(
   s: { start: number; end: number },
   timeZone: string,
@@ -1113,7 +1127,7 @@ function coursePosition(o: Occurrence) {
         >
           <span>{{ weekdayName(date) }}</span>
           <strong class="number">{{ Number(date.slice(8)) }}</strong>
-          <i :class="{ present: occurrences(app.data, date, date).length > 0 }" />
+          <i :class="{ present: weekOccurrenceDates.has(date) }" />
         </button>
       </div>
 
@@ -1470,7 +1484,7 @@ function coursePosition(o: Occurrence) {
               <select v-model="eventForm.itemId">
                 <option :value="null">不关联</option>
                 <option v-for="item in app.items" :key="item.id" :value="item.id">
-                  {{ app.themes.find((t) => t.id === item.themeId)?.name }} · {{ item.title }}
+                  {{ themeNameMap.get(item.themeId) }} · {{ item.title }}
                 </option>
               </select>
             </label>
@@ -1835,7 +1849,7 @@ function coursePosition(o: Occurrence) {
           <select v-model="manualForm.itemId" aria-label="专注事项">
             <option :value="null">自由专注</option>
             <option v-for="item in app.items" :key="item.id" :value="item.id">
-              {{ app.themes.find((t) => t.id === item.themeId)?.name }} · {{ item.title }}
+              {{ themeNameMap.get(item.themeId) }} · {{ item.title }}
             </option>
           </select>
         </label>

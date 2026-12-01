@@ -1,7 +1,7 @@
 import { createSSRApp, h, reactive } from 'vue'
 import { renderToString } from '@vue/server-renderer'
 import { describe, expect, it, vi } from 'vitest'
-import { statistics, yearlyHeatmap } from '../src/domain/statistics'
+import { recordTouchesRange, statistics, yearlyHeatmap } from '../src/domain/statistics'
 import type { FocusRecord } from '../src/domain/model'
 
 const mockStore = vi.hoisted(() => ({
@@ -402,5 +402,56 @@ describe('StatisticsView Warm Ink charts, header mean label, and heatmap palette
     expect(fills).toContain('#EAE5DC')
     expect(strokes).toContain('#1E1D1B')
     expect(strokes).not.toContain('#222222')
+  })
+
+  it('filters records in StatisticsView using lightweight range overlap matching statistics() semantics', async () => {
+    const midnightSpan = makeRecord({
+      id: 'span',
+      startIso: '2026-11-14T23:50:00+08:00',
+      endIso: '2026-11-15T00:20:00+08:00',
+      timeZone: 'Asia/Shanghai',
+    })
+    const exactMidnightEnd = makeRecord({
+      id: 'exact-end',
+      startIso: '2026-11-14T22:00:00+08:00',
+      endIso: '2026-11-15T00:00:00+08:00',
+      timeZone: 'Asia/Shanghai',
+    })
+    const manualSpillover = makeRecord({
+      id: 'manual-span',
+      startIso: '2026-11-14T23:52:00+08:00',
+      endIso: '2026-11-15T00:10:00+08:00',
+      timeZone: 'Asia/Shanghai',
+      source: 'manual',
+    })
+    const zeroSegmentManual = makeRecord({
+      id: 'manual-empty',
+      startIso: '2026-11-15T09:00:00+08:00',
+      endIso: '2026-11-15T09:00:00+08:00',
+      timeZone: 'Asia/Shanghai',
+      durationMs: 0,
+      segments: [],
+      source: 'manual',
+    })
+    const zeroSegmentTimer = makeRecord({
+      id: 'timer-empty',
+      startIso: '2026-11-15T10:00:00+08:00',
+      endIso: '2026-11-15T10:00:00+08:00',
+      timeZone: 'Asia/Shanghai',
+      durationMs: 0,
+      segments: [],
+    })
+
+    const allRecords = [midnightSpan, exactMidnightEnd, manualSpillover, zeroSegmentManual, zeroSegmentTimer]
+    for (const rec of allRecords) {
+      const s = statistics([rec], '2026-11-15', '2026-11-15')
+      expect(recordTouchesRange(rec, '2026-11-15', '2026-11-15')).toBe(s.totalMs > 0 || s.count > 0)
+    }
+
+    const { state } = await mountStatsSSR(allRecords, (s) => {
+      s.period = 'day'
+      s.anchor = '2026-11-15'
+    })
+    expect(state.records.map((r: FocusRecord) => r.id)).toEqual(['timer-empty', 'manual-span', 'span'])
   })
 })
