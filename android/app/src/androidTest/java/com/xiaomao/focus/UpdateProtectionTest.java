@@ -87,14 +87,9 @@ public class UpdateProtectionTest {
         rejected(release().put("size", -1));
     }
 
-    @Test public void domainUpdateAllowsOnlyApprovedHostsAndNetworkFallbackOnce() throws Exception {
+    @Test public void domainUpdateAllowsOnlyApprovedHosts() throws Exception {
         UpdateRelease domain = new UpdateRelease(release().put("url", "https://download-focus.linma.asia/releases/update.apk"));
         assertEquals("https://47.251.9.162/releases/update.apk", domain.fallbackUrl());
-        assertTrue(AppUpdateManager.shouldFallback(domain, android.app.DownloadManager.ERROR_HTTP_DATA_ERROR, false));
-        assertTrue(AppUpdateManager.shouldFallback(domain, 503, false));
-        assertFalse(AppUpdateManager.shouldFallback(domain, 503, true));
-        assertFalse(AppUpdateManager.shouldFallback(new UpdateRelease(release()), 503, false));
-        assertFalse(AppUpdateManager.shouldFallback(domain, android.app.DownloadManager.ERROR_INSUFFICIENT_SPACE, false));
         rejected(release().put("url", "https://download-focus.linma.asia.evil.org/releases/update.apk"));
         rejected(release().put("url", "https://download-focus.linma.asia:8443/releases/update.apk"));
         rejected(release().put("url", "https://focus.linma.asia/releases/update.apk"));

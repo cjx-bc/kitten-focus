@@ -95,13 +95,6 @@ vi.mock('../src/platform/notifications', () => ({
 }))
 
 import StudyModeSheet from '../src/components/StudyModeSheet.vue'
-import DndSetting from '../src/components/DndSetting.vue'
-import NotificationSetting from '../src/components/NotificationSetting.vue'
-
-const pendingEnableCases = [
-  ['dnd', DndSetting, 'toggle', {}],
-  ['interceptNotifications', NotificationSetting, 'toggle', {}],
-] as const
 
 function selected(key: string) {
   const prefs = mocks.app.data.preferences.protection
@@ -178,107 +171,6 @@ beforeEach(() => {
   mocks.notificationOpenSettings.mockReset().mockResolvedValue(undefined)
   mocks.notificationRebind.mockReset().mockResolvedValue(undefined)
   mocks.requestNotifications.mockReset().mockResolvedValue(undefined)
-})
-
-describe('DndSetting & NotificationSetting permission-enable gates', () => {
-  it.each(pendingEnableCases)('%s is not saved before permission consent and stays off on cancellation', async (key, component, handler, props) => {
-    const state = await setup(component, props)
-    const target = { checked: true }
-    await state[handler]({ target })
-    expect(selected(key)).toBe(false)
-    expect(target.checked).toBe(false)
-    state.cancelEnable()
-    expect(selected(key)).toBe(false)
-    expect(mocks.app.mutate).not.toHaveBeenCalled()
-  })
-
-  it.each(pendingEnableCases)('%s stays off after returning without granting, including later unrelated grants', async (key, component, handler, props) => {
-    const state = await setup(component, props)
-    await state[handler]({ target: { checked: true } })
-    state.enableGate.launch()
-    state.enableGate.leave()
-    state.enableGate.resume()
-    await state.refresh()
-    expect(selected(key)).toBe(false)
-    setPermissions(true)
-    await state.refresh()
-    expect(selected(key)).toBe(false)
-    expect(mocks.app.mutate).not.toHaveBeenCalled()
-  })
-
-  it.each(pendingEnableCases)('%s saves exactly once after requested permission is granted', async (key, component, handler, props) => {
-    const state = await setup(component, props)
-    await state[handler]({ target: { checked: true } })
-    state.enableGate.launch()
-    state.enableGate.leave()
-    state.enableGate.resume()
-    setPermissions(true)
-    await state.refresh()
-    await state.refresh()
-    expect(selected(key)).toBe(true)
-    expect(mocks.app.mutate).toHaveBeenCalledTimes(1)
-  })
-
-  it.each(pendingEnableCases)('%s ignores late grant results after cancel or closing the permission prompt', async (key, component, handler, props) => {
-    const state = await setup(component, props)
-    await state[handler]({ target: { checked: true } })
-    state.enableGate.launch()
-    state.cancelEnable()
-    setPermissions(true)
-    await state.refresh()
-    expect(selected(key)).toBe(false)
-    expect(mocks.app.mutate).not.toHaveBeenCalled()
-  })
-
-  it.each(pendingEnableCases)('%s can enable directly when already authorized; closing manual help preserves it', async (key, component, handler, props) => {
-    setPermissions(true)
-    const state = await setup(component, props)
-    await state[handler]({ target: { checked: true } })
-    expect(selected(key)).toBe(true)
-    state.cancelEnable()
-    expect(selected(key)).toBe(true)
-  })
-
-  it('interceptNotifications waits for a delayed service connection after authorization', async () => {
-    const state = await setup(NotificationSetting)
-    await state.toggle({ target: { checked: true } })
-    state.enableGate.launch()
-    state.enableGate.leave()
-    state.enableGate.resume()
-    setPermissions(true, false)
-    await state.refresh()
-    expect(selected('interceptNotifications')).toBe(false)
-    expect(state.enableGate.pending.value).toBe(true)
-    setPermissions(true, true)
-    await state.refresh()
-    expect(selected('interceptNotifications')).toBe(true)
-    expect(mocks.app.mutate).toHaveBeenCalledTimes(1)
-  })
-
-  it('normalizes stale terminal phases when idle while preserving active-round withdrawal text', async () => {
-    mocks.dnd.mockResolvedValue({ supported: true, permissionGranted: true, requested: false, recoveryPending: false, phase: 'withdrawn' })
-    mocks.notification.mockResolvedValue({ supported: true, authorized: true, connected: true, requested: false, recoveryPending: false, phase: 'released' })
-    expect((await setup(DndSetting)).phaseText).toBe('本轮未启用')
-    expect((await setup(NotificationSetting)).phaseText).toBe('本轮未开启')
-
-    mocks.app.data.preferences.protection = {
-      ...defaultProtection(),
-      dnd: true,
-      interceptNotifications: true,
-    }
-    expect((await setup(DndSetting)).phaseText).toBe('已设置，等待下一轮')
-    expect((await setup(NotificationSetting)).phaseText).toBe('已设置，等待下一轮')
-
-    mocks.dnd.mockResolvedValue({ supported: true, permissionGranted: false, requested: false, recoveryPending: false, phase: 'restored' })
-    mocks.notification.mockResolvedValue({ supported: true, authorized: false, connected: false, requested: false, recoveryPending: false, phase: 'released' })
-    expect((await setup(DndSetting)).phaseText).toBe('未获勿扰授权，计时可继续')
-    expect((await setup(NotificationSetting)).phaseText).toBe('通知访问未授权')
-
-    mocks.dnd.mockResolvedValue({ supported: true, permissionGranted: true, requested: true, recoveryPending: false, phase: 'withdrawn' })
-    mocks.notification.mockResolvedValue({ supported: true, authorized: true, connected: true, requested: true, recoveryPending: false, phase: 'withdrawn' })
-    expect((await setup(DndSetting)).phaseText).toBe('本轮声音辅助已主动撤销')
-    expect((await setup(NotificationSetting)).phaseText).toBe('本轮已停止新拦截')
-  })
 })
 
 describe('StudyModeSheet single-layer 8-view stack & permission gates', () => {

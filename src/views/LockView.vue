@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, onMounted, onUnmounted } from 'vue'
+import { computed, ref, watch, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useApp } from '../stores/app'
 import { timer, duration } from '../domain/dates'
@@ -88,7 +88,7 @@ function edit(configuration?: LockConfiguration) {
 }
 
 async function save() {
-  if (!draft.value) return
+  if (!draft.value || busy.value) return
   const configuration = JSON.parse(JSON.stringify(draft.value)) as LockConfiguration
   if (!configuration.name.trim()) { sheetError.value = '请填写锁机名称'; return }
   if (!Number.isSafeInteger(configuration.minutes) || configuration.minutes < 1 || configuration.minutes > 1440) { sheetError.value = '时长需要是 1–1440 之间的整数分钟'; return }
@@ -123,21 +123,21 @@ async function refresh() {
 
 async function prepare(configuration: LockConfiguration) {
   if (!status.value?.supported || busy.value) return
+  busy.value = true
   sheetError.value = ''
   draft.value = null
   ending.value = false
   confirmedData = app.data
-  await refresh()
-  if (!status.value?.supported) {
-    confirmedData = undefined
-    return
-  }
-  if (configuration.strict || !status.value.authorized || !status.value.connected) {
-    starting.value = configuration
-    return
-  }
-  busy.value = true
   try {
+    await refresh()
+    if (!status.value?.supported) {
+      confirmedData = undefined
+      return
+    }
+    if (configuration.strict || !status.value.authorized || !status.value.connected) {
+      starting.value = configuration
+      return
+    }
     await app.startLock(configuration.id, false, confirmedData)
     confirmedData = undefined
     await refresh()
@@ -242,10 +242,20 @@ async function settings(target?: ProtectionSettingsTarget) {
 
 function visible() { if (!document.hidden) void refresh() }
 let statusTimer: ReturnType<typeof setInterval> | undefined
+const needsStatusPolling = computed(() => Boolean(starting.value && !session.value && status.value?.supported))
+function syncStatusTimer() {
+  if (needsStatusPolling.value) {
+    if (!statusTimer) statusTimer = setInterval(visible, 2000)
+  } else if (statusTimer) {
+    clearInterval(statusTimer)
+    statusTimer = undefined
+  }
+}
+watch(needsStatusPolling, syncStatusTimer)
 
 onMounted(() => {
   void refresh()
-  statusTimer = setInterval(visible, 2000)
+  syncStatusTimer()
   document.addEventListener('visibilitychange', visible)
   window.addEventListener('focus', visible)
 })
@@ -253,6 +263,7 @@ onMounted(() => {
 onUnmounted(() => {
   readRevision++
   clearInterval(statusTimer)
+  statusTimer = undefined
   document.removeEventListener('visibilitychange', visible)
   window.removeEventListener('focus', visible)
 })
