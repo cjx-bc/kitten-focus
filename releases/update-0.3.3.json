@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "release": {
+    "applicationId": "com.xiaomao.focus",
+    "versionCode": 28,
+    "versionName": "0.3.3",
+    "minSdk": 24,
+    "url": "https://github.com/cjx-bc/kitten-focus/releases/download/v0.3.3/xiaomao-focus-0.3.3-debug.apk",
+    "downloadUrls": [
+      "https://gh-proxy.com/https://github.com/cjx-bc/kitten-focus/releases/download/v0.3.3/xiaomao-focus-0.3.3-debug.apk",
+      "https://download-focus.linma.asia/releases/xiaomao-focus-0.3.3-debug.apk",
+      "https://github.com/cjx-bc/kitten-focus/releases/download/v0.3.3/xiaomao-focus-0.3.3-debug.apk",
+      "https://47.251.9.162/releases/xiaomao-focus-0.3.3-debug.apk"
+    ],
+    "size": 6903690,
+    "sha256": "4a0cfa4b8ad82429bdd5077410c297fb6d3ea337aed3819b6215a7b2f1006897",
+    "notes": "全栈稳定性修复与性能优化上线：对齐学霸模式应用限制子开关并修复精准防关闭拉回与 Android 14+ OEM 包可见性，消除壁纸保护进程重建死锁与免打扰跨系统升级指纹误判；加固原生拦截浮窗、前台应用监测并发与时钟跳变闹钟重排，拆分本地存储历史记录消除 2MB 上限隐患并完善白噪音、日程提醒与更新容错；收敛空载与息屏高频轮询及主线程 I/O 显著降低耗电；同步治理前端 IndexedDB 连接复用、同级弹窗防嵌套、高频防连点、跨午夜好感刷新与图表计算。沿用原包名与内测签名，可直接覆盖安装保留本地数据。"
+  }
+}

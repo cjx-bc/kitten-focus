@@ -762,17 +762,17 @@ async function openBatteryOptimization() {
               <section class="about-release" aria-labelledby="latest-release-title">
                 <div class="about-section-heading">
                   <h3 id="latest-release-title">最近更新</h3>
-                  <time datetime="2026-11-29">2026.11.29</time>
+                  <time datetime="2026-12-01">2026.12.01</time>
                 </div>
-                <p class="release-name">v0.3.2 <span>暖纸墨绘风视觉升级、水墨百兽图鉴与一周农场草坡</span></p>
+                <p class="release-name">v0.3.3 <span>全栈稳定性修复、原生保护加固与功耗性能优化</span></p>
                 <ul class="release-changes">
-                  <li>全应用升级至暖纸墨绘风视觉体系（暖米白宣纸底、纯白纸片卡、炭墨主色与克制朱红强调），同步更新 5 栏手绘导航图标、专注待机首屏左右均衡顶栏与刻度滑尺、监工/庆祝/融化墨汁结算及茶杯休息页。</li>
-                  <li>12 只百兽图鉴、多毛色皮肤与 5 路离线白噪音图标全面切换为统一透明 WebP 水墨手绘贴纸；一周农场重构为 3:4 全幅暖纸草坡舞台，支持纵深错落排布、点按浮卡与所见即所得的高清周打卡 PNG 导出。</li>
-                  <li>时间轴/日程/课表与统计页升级为二级暖纸配纯白纸片卡，提前结束改为柔和朱红虚线框，统计分布环形图与 365 热力图统一收口为墨灰朱红阶梯色并修复均值标签重叠；Android 桌面图标、单段启动屏、系统栏与防分心遮罩同步暖纸化，沿用原包名与内测签名，可直接覆盖升级保留本地数据。</li>
+                  <li>加固 Android 原生专注保护与恢复链路：对齐学霸模式应用限制子开关、修复精准防关闭拉回动作并补齐 Android 14+ OEM 包可见性；消除壁纸保护进程重建死锁与免打扰跨系统升级指纹误判；修复拦截浮窗与前台应用监测竞态、系统时间跳变闹钟丢失、本地存储 2MB 上限风险及白噪音/日程提醒容错。</li>
+                  <li>大幅收敛空载与息屏功耗及主线程负载：无进行中会话时无障碍服务快速短路、息屏暂停高频轮询并按会话缓存白名单名称，将通知监听与拦截页 I/O 移至后台执行。</li>
+                  <li>修复前端 IndexedDB 连接复用、严格模式确认不阻塞状态同步、同级弹窗互斥（0 嵌套弹窗）、高频操作防连点、跨午夜好感刷新与帮助页锚点滚动，并加固更新服务安全头与下载回退。沿用原包名与内测签名，可直接覆盖升级保留本地数据。</li>
                 </ul>
                 <a
                   class="about-link"
-                  href="https://github.com/cjx-bc/kitten-focus/releases/tag/v0.3.2"
+                  href="https://github.com/cjx-bc/kitten-focus/releases/tag/v0.3.3"
                   target="_blank"
                   rel="noopener noreferrer"
                 >

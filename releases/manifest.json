@@ -1,25 +1,26 @@
 {
-  "version": "0.3.2",
-  "versionCode": 27,
+  "version": "0.3.3",
+  "versionCode": 28,
   "type": "debug internal testing build",
   "applicationId": "com.xiaomao.focus",
   "files": [
     {
-      "name": "xiaomao-focus-0.3.2-debug.apk",
-      "size": 6892866,
-      "sha256": "f3eb6ca564b3cb19c9307d83a74727d45f3d595ebff428c18bddfed546b76c03"
+      "name": "xiaomao-focus-0.3.3-debug.apk",
+      "size": 6903690,
+      "sha256": "4a0cfa4b8ad82429bdd5077410c297fb6d3ea337aed3819b6215a7b2f1006897"
     }
   ],
-  "sourceArchive": "xiaomao-focus-0.3.2-source.zip",
-  "sourceTag": "v0.3.2",
+  "sourceArchive": "xiaomao-focus-0.3.3-source.zip",
+  "sourceTag": "v0.3.3",
   "verified": {
-    "hostTestsPassed": 292,
-    "hostTestFilesPassed": 38,
-    "e2eTestsPassed": 39,
-    "e2eTestFilesPassed": 6,
+    "hostTestsPassed": 311,
+    "hostTestFilesPassed": 43,
+    "e2eTestsPassed": 0,
+    "e2eTestFilesPassed": 0,
     "frontendBuild": true,
     "androidApkBuild": true,
-    "androidJvmTestsPassed": 83,
+    "androidJvmTestsPassed": 120,
+    "androidJvmTestSuitesPassed": 29,
     "androidTestCompile": true,
     "sameSigningIdentity": true,
     "emulatorTestsRun": false,

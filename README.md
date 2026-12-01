@@ -61,7 +61,7 @@
 
 于是就有了 **小猫专注**。
 
-从第一版只能离线计时、排课表的小工具开始，一路迭代到现在的 **`v0.3.2`**，我们始终守着一件很简单的事：**不打扰、不卖焦虑、不用登录、打开就能立刻投入眼前这一件事，然后把你认真过的每一段时光，都真真切切留下来。**
+从第一版只能离线计时、排课表的小工具开始，一路迭代到现在的 **`v0.3.3`**，我们始终守着一件很简单的事：**不打扰、不卖焦虑、不用登录、打开就能立刻投入眼前这一件事，然后把你认真过的每一段时光，都真真切切留下来。**
 
 ```mermaid
 flowchart LR
@@ -150,13 +150,13 @@ flowchart LR
 | 渠道 | 地址 | 说明 |
 | --- | --- | --- |
 | 🌐 **官网下载页（推荐）** | [**https://focus.linma.asia/**](https://focus.linma.asia/) | 免登录，默认提供免费代理候选线路，同时保留自有服务器和 GitHub 原站备用下载 |
-| 🏷️ **GitHub Releases** | [**v0.3.2 正式发布页**](https://github.com/cjx-bc/kitten-focus/releases/tag/v0.3.2) · [查看全部历史版本](https://github.com/cjx-bc/kitten-focus/releases) | 正式 APK 与源码归档都在公开仓库中 |
-| 📋 **版本信息** | **`v0.3.2`**（`versionCode 27`）· 约 `6.6 MB` | 支持 **Android 7.0 及以上（API 24–36）** · 包名 `com.xiaomao.focus` |
+| 🏷️ **GitHub Releases** | [**v0.3.3 正式发布页**](https://github.com/cjx-bc/kitten-focus/releases/tag/v0.3.3) · [查看全部历史版本](https://github.com/cjx-bc/kitten-focus/releases) | 正式 APK 与源码归档都在公开仓库中 |
+| 📋 **版本信息** | **`v0.3.3`**（`versionCode 28`）· 约 `6.6 MB` | 支持 **Android 7.0 及以上（API 24–36）** · 包名 `com.xiaomao.focus` |
 
 > [!TIP]
-> **🎉 v0.3.2 最新更新重点**  
-> 全面升级至 **暖纸墨绘风（Warm Ink Notebook）**：暖米白宣纸与纯白纸片卡分层、5 栏手绘导航图标、专注待机首屏左右均衡顶栏与刻度滑尺、12 只百兽与 5 路白噪音统一透明 WebP 水墨手绘、一周农场 3:4 全幅暖纸草坡舞台与高清周打卡 PNG 导出、统计分布图与 365 热力图墨灰朱红收口，以及 Android 桌面图标/启动屏/原生遮罩同步暖纸化（下方界面截图仍为 `v0.3.1` 实机图，待后续刷新）。  
-> 完整变更见：[📄 v0.3.2 发布说明](releases/release-0.3.2.md) · [📄 v0.3.1 发布说明](releases/release-0.3.1.md) · [📄 v0.3.0 发布说明](releases/release-0.3.0.md)
+> **🎉 v0.3.3 最新更新重点**  
+> 全面完成全栈稳定性加固与功耗性能优化（`#48`）：修复学霸模式应用限制字段对齐、精准防关闭拉回与 Android 14+ OEM 包可见性；消除壁纸保护进程重建死锁与免打扰 OTA 指纹误判；加固原生拦截浮窗、前台监测并发与时钟跳变闹钟重排，拆分本地存储历史记录消除 2MB 上限隐患并收敛空载/息屏轮询与主线程 I/O；同步修复前端 IndexedDB 连接泄漏、同级弹窗防嵌套、高频防连点、跨午夜好感刷新及更新服务安全头与下载回退。  
+> 完整变更见：[📄 v0.3.3 发布说明](releases/release-0.3.3.md) · [📄 v0.3.2 发布说明](releases/release-0.3.2.md) · [📄 v0.3.1 发布说明](releases/release-0.3.1.md) · [📄 v0.3.0 发布说明](releases/release-0.3.0.md)
 
 ### 🔄 升级与数据安心说明
 
@@ -329,7 +329,7 @@ flowchart TB
 | 🔌 **跨端桥接** | Capacitor `8.6` | Android 打包与前端/原生双向插件通信 |
 | ☕ **安卓原生层** | Java `21` · Android SDK `36`（`minSdk 24`）· Gradle `8.14.7` | 计时互斥引擎、三档防分心、白噪音、SAF 导出与应用更新 |
 | 🗄️ **本地存储** | SQLite（Android）/ IndexedDB（Web 预览） | 两端数据相互独立；云端 Java / Spring Boot / MySQL 预留给后续同步阶段 |
-| ✅ **自动化测试** | Vitest `5.1` · Android JUnit · Android 仪器测试 | 38 套宿主单测 + 6 套 UX E2E + 17 套 Android JVM 单测 + 29 套仪器测试 |
+| ✅ **自动化测试** | Vitest `5.1` · Android JUnit · Android 仪器测试 | 43 套宿主单测 + 6 套 UX E2E + 29 套 Android JVM 单测 + 29 套仪器测试 |
 
 ### 🛠️ 快速运行与编译 APK
 

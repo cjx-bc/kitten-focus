@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({
   route: { path: '/tasks', hash: '' },
   protection: vi.fn(),
   updates: {
-    state: { currentVersion: '0.3.2', phase: 'idle', received: 0, total: 0, canInstall: false },
+    state: { currentVersion: '0.3.3', phase: 'idle', received: 0, total: 0, canInstall: false },
     checking: false,
     hasUpdate: false,
     error: '',
