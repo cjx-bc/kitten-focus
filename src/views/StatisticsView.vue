@@ -27,7 +27,8 @@ const app = useApp(),
   recordsOpen = ref(false),
   recordView = ref<'list' | 'detail'>('list'),
   selected = ref<FocusRecord | null>(null),
-  confirmDelete = ref(false)
+  confirmDelete = ref(false),
+  busy = ref(false)
 
 const heatmapCanvas = ref<HTMLCanvasElement | null>(null)
 const selectedHeatmapIdx = ref(364)
@@ -603,6 +604,7 @@ function openRecords() {
   recordsOpen.value = true
 }
 function closeRecords() {
+  if (busy.value) return
   recordsOpen.value = false
   confirmDelete.value = false
 }
@@ -612,16 +614,25 @@ function showRecord(record: FocusRecord) {
   recordView.value = 'detail'
 }
 function backToList() {
+  if (busy.value) return
   confirmDelete.value = false
   recordView.value = 'list'
   selected.value = null
 }
 async function confirmRemove(record: FocusRecord) {
-  await app.deleteRecord(record.id)
-  confirmDelete.value = false
-  selected.value = null
-  recordView.value = 'list'
-  app.notify('记录已删除')
+  if (busy.value) return
+  busy.value = true
+  try {
+    await app.deleteRecord(record.id)
+    confirmDelete.value = false
+    selected.value = null
+    recordView.value = 'list'
+    app.notify('记录已删除')
+  } catch (e) {
+    app.notify(e instanceof Error ? e.message : String(e))
+  } finally {
+    busy.value = false
+  }
 }
 </script>
 <template>
@@ -860,6 +871,7 @@ async function confirmRemove(record: FocusRecord) {
       :open="recordsOpen"
       :title="recordView === 'detail' && selected ? '专注详情' : '专注记录'"
       :back-label="recordView === 'detail' && selected ? '专注记录' : undefined"
+      :close-disabled="busy"
       @back="backToList"
       @close="closeRecords"
     >
@@ -884,8 +896,8 @@ async function confirmRemove(record: FocusRecord) {
         <div v-if="confirmDelete" class="inline-confirm">
           <p>删除这条专注记录？对应统计也会更新。</p>
           <div class="inline-confirm-actions">
-            <button type="button" class="secondary" @click="confirmDelete = false">取消</button>
-            <button type="button" class="danger-button" @click="confirmRemove(selected)">
+            <button type="button" class="secondary" :disabled="busy" @click="confirmDelete = false">取消</button>
+            <button type="button" class="danger-button" :disabled="busy" @click="confirmRemove(selected)">
               确认删除
             </button>
           </div>

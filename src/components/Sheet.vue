@@ -18,15 +18,23 @@ const returnFocus = new WeakMap<Element, HTMLElement>()
 watch(
   dialog,
   (element) => {
-    if (!element) return
-    if (document.activeElement instanceof HTMLElement && document.activeElement !== document.body)
-      returnFocus.set(element, document.activeElement)
-    const existing = [...document.querySelectorAll('dialog[open]')].filter((d) => d !== element)
-    if (existing.length > 0 && (import.meta.env.DEV || import.meta.env.MODE === 'test')) {
-      console.error('[ux-spec] Nested <dialog> detected', existing)
+    if (!element || !props.open) return
+    for (const stale of document.querySelectorAll('dialog[open][data-sheet-leaving="true"]')) {
+      if (stale !== element && typeof HTMLDialogElement !== 'undefined' && stale instanceof HTMLDialogElement) {
+        stale.close()
+        stale.removeAttribute('data-sheet-leaving')
+      }
     }
-    document.documentElement.classList.add('sheet-open')
-    element.showModal()
+    if (!element.open) {
+      if (typeof HTMLElement !== 'undefined' && document.activeElement instanceof HTMLElement && document.activeElement !== document.body)
+        returnFocus.set(element, document.activeElement)
+      const existing = [...document.querySelectorAll('dialog[open]')].filter((d) => d !== element)
+      if (existing.length > 0 && (import.meta.env.DEV || import.meta.env.MODE === 'test')) {
+        console.error('[ux-spec] Nested <dialog> detected', existing)
+      }
+      document.documentElement.classList.add('sheet-open')
+      element.showModal()
+    }
     const auto = element.querySelector<HTMLElement>('[autofocus]')
     if (auto) {
       if (document.activeElement !== auto) auto.focus({ preventScroll: true })
@@ -36,8 +44,12 @@ watch(
   },
   { flush: 'post' },
 )
+function markLeaving(element?: Element) {
+  if (typeof Element !== 'undefined' && element instanceof Element) element.setAttribute('data-sheet-leaving', 'true')
+}
 function releaseDialog(element?: Element) {
-  if (element instanceof HTMLDialogElement) element.close()
+  if (typeof Element !== 'undefined' && element instanceof Element) element.removeAttribute('data-sheet-leaving')
+  if (typeof HTMLDialogElement !== 'undefined' && element instanceof HTMLDialogElement && element.open) element.close()
   const target = element && returnFocus.get(element)
   const remaining = document.querySelectorAll('dialog[open]')
   const top = remaining[remaining.length - 1]
@@ -59,7 +71,7 @@ onBeforeUnmount(() => {
 })
 </script>
 <template>
-  <Transition name="sheet-motion" appear @after-leave="releaseDialog">
+  <Transition name="sheet-motion" mode="out-in" appear @before-leave="markLeaving" @after-leave="releaseDialog">
     <dialog
       v-if="open"
       ref="dialog"

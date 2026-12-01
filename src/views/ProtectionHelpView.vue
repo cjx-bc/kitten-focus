@@ -1,5 +1,5 @@
 ﻿<script setup lang="ts">
-import { computed, onMounted } from 'vue'
+import { computed, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useApp } from '../stores/app'
 import { protectionHelpSections as sections } from '../content/protectionHelp'
@@ -17,12 +17,16 @@ function goToSection(id: string) {
   target?.focus({ preventScroll: true }); target?.scrollIntoView({ block: 'start' })
 }
 
-onMounted(() => {
-  if (route.path === '/help' && route.hash?.startsWith('#help-')) {
-    const id = route.hash.slice('#help-'.length)
-    goToSection(id)
-  }
-})
+watch(
+  [() => route.path, () => route.hash],
+  ([path, hash]) => {
+    if (path === '/help' && hash?.startsWith('#help-')) {
+      const id = hash.slice('#help-'.length)
+      goToSection(id)
+    }
+  },
+  { immediate: true, flush: 'post' },
+)
 </script>
 <template>
   <div class="page protection-help-page">
