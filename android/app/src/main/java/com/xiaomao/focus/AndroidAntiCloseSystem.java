@@ -18,9 +18,36 @@ final class AndroidAntiCloseSystem implements AntiCloseSystem {
     private static String cachedUniqueLabel = "";
     private static long cachedAtMono = -1L;
 
+    interface PullbackDispatcher {
+        boolean dispatch(Context context, String target);
+    }
+
+    interface SystemPackageCheck {
+        boolean isSystemPackage(Context context, String pkg);
+    }
+
     private final Context context;
     private final FocusProtection.AccessibilityState state;
-    AndroidAntiCloseSystem(Context context, FocusProtection.AccessibilityState state) { this.context = context; this.state = state; }
+    private final PullbackDispatcher pullbackDispatcher;
+    private final SystemPackageCheck systemPackageCheck;
+    AndroidAntiCloseSystem(Context context, FocusProtection.AccessibilityState state) {
+        this(context, state, FocusAccessibilityService::returnToFocus, AndroidAntiCloseSystem::hasSystemApplicationFlag);
+    }
+    AndroidAntiCloseSystem(
+        Context context,
+        FocusProtection.AccessibilityState state,
+        PullbackDispatcher pullbackDispatcher,
+        SystemPackageCheck systemPackageCheck
+    ) {
+        this.context = context;
+        this.state = state;
+        this.pullbackDispatcher = pullbackDispatcher != null ? pullbackDispatcher : FocusAccessibilityService::returnToFocus;
+        this.systemPackageCheck = systemPackageCheck != null ? systemPackageCheck : AndroidAntiCloseSystem::hasSystemApplicationFlag;
+    }
+    private static boolean hasSystemApplicationFlag(Context context, String pkg) {
+        try { return (context.getPackageManager().getApplicationInfo(pkg, 0).flags & ApplicationInfo.FLAG_SYSTEM) != 0; }
+        catch (Exception ignored) { return false; }
+    }
     public boolean authorized() { return state == null ? FocusProtection.authorized(context) : state.authorized(); }
     public boolean connected() { return state == null ? FocusAccessibilityService.connected() : state.connected(); }
     public boolean systemSurface(String pkg) {
@@ -42,8 +69,7 @@ final class AndroidAntiCloseSystem implements AntiCloseSystem {
             || "com.hihonor.systemmanager".equals(pkg)
             || "com.samsung.android.lool".equals(pkg)
             || "com.samsung.android.packageinstaller".equals(pkg))) return false;
-        try { return (context.getPackageManager().getApplicationInfo(pkg, 0).flags & ApplicationInfo.FLAG_SYSTEM) != 0; }
-        catch (Exception ignored) { return false; }
+        return systemPackageCheck.isSystemPackage(context, pkg);
     }
     static boolean isAppLabelCacheFresh(
         String pkg,
@@ -125,7 +151,9 @@ final class AndroidAntiCloseSystem implements AntiCloseSystem {
         } finally { node.recycle(); }
     }
     public void returnToFocus() {
-        if (!FocusAccessibilityService.returnToFocus(context, "anti-close")) throw new IllegalStateException("无障碍执行器未连接");
+        if (!pullbackDispatcher.dispatch(context, FocusAccessibilityService.TARGET_ANTI_CLOSE)) {
+            throw new IllegalStateException("无障碍执行器未连接");
+        }
     }
     public JSONObject identity() throws Exception {
         DevicePolicyManager manager = (DevicePolicyManager) context.getSystemService(Context.DEVICE_POLICY_SERVICE);
