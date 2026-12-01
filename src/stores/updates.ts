@@ -29,8 +29,8 @@ export const useUpdates = defineStore('updates', () => {
       stopPolling()
       return
     }
-    if (pollTimer === undefined && typeof window !== 'undefined') {
-      pollTimer = window.setInterval(() => {
+    if (pollTimer === undefined) {
+      pollTimer = setInterval(() => {
         if (typeof document !== 'undefined' && document.hidden) return
         if (!checking.value) void refresh().catch(() => {})
       }, 1200)
