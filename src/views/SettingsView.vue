@@ -51,6 +51,10 @@ const app = useApp(),
   })
 let appStateListener: PluginListenerHandle | undefined
 let disposed = false
+let sheetSwitching = false
+function hasOtherOpenDialog() {
+  return typeof document !== 'undefined' && document.querySelectorAll('dialog[open]').length > 0
+}
 
 const studySummary = computed(() => {
   const migrated = migrateProtectionPreferences(app.data.preferences.protection)
@@ -90,11 +94,7 @@ const sheetBackLabel = computed(() => {
   return undefined
 })
 
-async function openSheet(target: SettingsSheet) {
-  if (studyOpen.value) {
-    studyOpen.value = false
-    await waitForDialogClose()
-  }
+function applySheetOpen(target: SettingsSheet) {
   error.value = ''
   if (target === 'duration') minutes.value = app.data.preferences.defaultMinutes
   if (target === 'restTiming') {
@@ -110,6 +110,22 @@ async function openSheet(target: SettingsSheet) {
     updateBusy.value = false
   }
   sheet.value = target
+}
+
+async function openSheet(target: SettingsSheet) {
+  if (sheetBusy.value || sheetSwitching) return
+  if (studyOpen.value || (sheet.value === null && hasOtherOpenDialog())) {
+    sheetSwitching = true
+    studyOpen.value = false
+    try {
+      await waitForDialogClose()
+      if (!sheetBusy.value) applySheetOpen(target)
+    } finally {
+      sheetSwitching = false
+    }
+    return
+  }
+  applySheetOpen(target)
 }
 
 function closeSheet() {
@@ -132,13 +148,24 @@ function handleSheetBack() {
 }
 
 async function openStudy(view: 'home' | 'apps' | 'strict' | 'quiet' | 'permissions' = 'home') {
-  if (sheet.value) {
+  if (sheetBusy.value || sheetSwitching) return
+  if (sheet.value || (!studyOpen.value && hasOtherOpenDialog())) {
+    sheetSwitching = true
     sheet.value = null
     backup.value = null
     error.value = ''
     aboutView.value = 'about'
     updateBusy.value = false
-    await waitForDialogClose()
+    try {
+      await waitForDialogClose()
+      if (!sheetBusy.value) {
+        studyInitialView.value = view
+        studyOpen.value = true
+      }
+    } finally {
+      sheetSwitching = false
+    }
+    return
   }
   studyInitialView.value = view
   studyOpen.value = true
@@ -246,6 +273,8 @@ async function saveRestTiming() {
 }
 
 async function exportBackup() {
+  if (busy.value) return
+  busy.value = true
   try {
     const payload = makeBackup(app.data)
     if (native) {
@@ -259,6 +288,8 @@ async function exportBackup() {
     if (!msg.includes('取消')) {
       app.notify(msg)
     }
+  } finally {
+    busy.value = false
   }
 }
 
@@ -275,6 +306,7 @@ function previewImport(text: string) {
 }
 
 async function chooseImport() {
+  if (busy.value) return
   if (app.focus.session || app.lock.session) {
     const message = '请先结束当前专注或锁机，再恢复备份'
     error.value = message
@@ -282,6 +314,7 @@ async function chooseImport() {
     return
   }
   if (native) {
+    busy.value = true
     try {
       sheet.value = null
       await waitForDialogClose()
@@ -291,24 +324,36 @@ async function chooseImport() {
       if (!msg.includes('取消')) {
         app.notify(msg)
       }
+    } finally {
+      busy.value = false
     }
   } else importInput.value?.click()
 }
 
 async function fileChanged(event: Event) {
-  const file = (event.target as HTMLInputElement).files?.[0]
-  if (file) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  if (!file || busy.value) {
+    input.value = ''
+    return
+  }
+  busy.value = true
+  try {
     if (file.size > 20 * 1024 * 1024) {
       app.notify('备份文件过大，请检查文件')
       return
     }
     previewImport(await file.text())
+  } catch (e) {
+    app.notify(e instanceof Error ? e.message : String(e))
+  } finally {
+    input.value = ''
+    busy.value = false
   }
-  ;(event.target as HTMLInputElement).value = ''
 }
 
 async function restore() {
-  if (!backup.value) return
+  if (!backup.value || busy.value) return
   if (app.focus.session || app.lock.session) {
     const message = '请先结束当前专注或锁机，再恢复备份'
     error.value = message

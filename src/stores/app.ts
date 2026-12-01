@@ -42,7 +42,7 @@ import {
 import { makeBackup, readBackup } from '../domain/backup'
 import { buildManualFocusRecord } from '../domain/manualBackfill'
 import { validateEvent } from '../domain/calendar'
-import { dateKey, weekday } from '../domain/dates'
+import { weekday } from '../domain/dates'
 import { waitForDialogClose } from '../components/sheetClose'
 
 export const useApp = defineStore('app', () => {
@@ -814,9 +814,6 @@ export const useApp = defineStore('app', () => {
       )
     })
   }
-  function itemRecordsToday(id: string) {
-    return data.value.records.filter((r) => r.itemId === id && dateKey(r.startedAt) === dateKey())
-  }
   function dispose() {
     clearInterval(timerHandle)
     timerHandle = undefined
@@ -880,7 +877,6 @@ export const useApp = defineStore('app', () => {
     adjustCourse,
     deleteRecord,
     restore,
-    itemRecordsToday,
     dispose,
   }
 })

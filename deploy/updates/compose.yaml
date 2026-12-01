@@ -14,7 +14,7 @@ services:
       - ./challenges:/srv/challenges:ro
       - ./certificates:/etc/letsencrypt:ro
     healthcheck:
-      test: ['CMD', 'wget', '-q', '-O', '-', 'http://127.0.0.1/.well-known/acme-challenge/health']
+      test: ['CMD', 'wget', '-q', '-O', '-', 'http://127.0.0.1/health']
       interval: 60s
       timeout: 5s
       retries: 3

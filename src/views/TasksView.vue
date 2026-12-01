@@ -45,6 +45,10 @@ const app = useApp(),
   studyInitialView = ref<StudyInitialView>('home')
 const protectionState = ref<ProtectionStatus | null>(null)
 let protectionRevision = 0
+let sheetSwitching = false
+function hasOtherOpenDialog() {
+  return typeof document !== 'undefined' && document.querySelectorAll('dialog[open]').length > 0
+}
 const itemMoreExpanded = ref(false)
 const itemDeleteConfirm = ref(false)
 const newThemeMode = ref(false)
@@ -87,6 +91,25 @@ const studyCapsuleAriaLabel = computed(() => {
   return studyCapsule.value.masterOn ? '学霸模式已开启，点击配置或关闭' : '学霸模式未开启，点击开启或配置'
 })
 function openStudyConfig(initialView: StudyInitialView = 'home') {
+  if (busy.value || sheetSwitching) return
+  if (sheet.value !== null || (!studyOpen.value && hasOtherOpenDialog())) {
+    sheetSwitching = true
+    sheet.value = null
+    itemDeleteConfirm.value = false
+    formError.value = ''
+    startError.value = null
+    return void (async () => {
+      try {
+        await waitForDialogClose()
+        if (!busy.value) {
+          studyInitialView.value = initialView
+          studyOpen.value = true
+        }
+      } finally {
+        sheetSwitching = false
+      }
+    })()
+  }
   studyInitialView.value = initialView
   studyOpen.value = true
 }
@@ -189,58 +212,80 @@ function closeSheet() {
   formError.value = ''
   startError.value = null
 }
+function openTasksSheet(target: Exclude<TasksSheet, null>, prepare: () => void) {
+  if (busy.value || sheetSwitching) return
+  if (studyOpen.value || (sheet.value === null && hasOtherOpenDialog())) {
+    sheetSwitching = true
+    studyOpen.value = false
+    return void (async () => {
+      try {
+        await waitForDialogClose()
+        if (!busy.value) {
+          prepare()
+          sheet.value = target
+        }
+      } finally {
+        sheetSwitching = false
+      }
+    })()
+  }
+  prepare()
+  sheet.value = target
+}
 function openTheme(theme?: Theme) {
-  Object.assign(
-    themeForm,
-    theme
-      ? { ...theme }
-      : {
-          id: uid(),
-          name: '',
-          color: THEME_COLORS[app.themes.length % THEME_COLORS.length]!,
-          order: app.themes.length,
-          collapsed: false,
-        },
-  )
-  formError.value = ''
-  sheet.value = 'theme'
+  return openTasksSheet('theme', () => {
+    Object.assign(
+      themeForm,
+      theme
+        ? { ...theme }
+        : {
+            id: uid(),
+            name: '',
+            color: THEME_COLORS[app.themes.length % THEME_COLORS.length]!,
+            order: app.themes.length,
+            collapsed: false,
+          },
+    )
+    formError.value = ''
+  })
 }
 function openItem(themeId: string, item?: FocusItem) {
-  delete itemForm.whitelist
-  itemMoreExpanded.value = false
-  itemDeleteConfirm.value = false
-  if (item) {
-    newThemeMode.value = false
-    newThemeName.value = ''
-    Object.assign(itemForm, {
-      id: item.id,
-      themeId: item.themeId,
-      title: item.title,
-      note: item.note,
-      mode: item.mode,
-      minutes: item.minutes,
-      order: item.order,
-    })
-    if (item.whitelist?.source === 'custom') {
-      itemForm.whitelist = { source: 'custom', packages: [...item.whitelist.packages] }
-    } else if (item.whitelist?.source === 'global') {
-      itemForm.whitelist = { source: 'global' }
+  return openTasksSheet('item', () => {
+    delete itemForm.whitelist
+    itemMoreExpanded.value = false
+    itemDeleteConfirm.value = false
+    if (item) {
+      newThemeMode.value = false
+      newThemeName.value = ''
+      Object.assign(itemForm, {
+        id: item.id,
+        themeId: item.themeId,
+        title: item.title,
+        note: item.note,
+        mode: item.mode,
+        minutes: item.minutes,
+        order: item.order,
+      })
+      if (item.whitelist?.source === 'custom') {
+        itemForm.whitelist = { source: 'custom', packages: [...item.whitelist.packages] }
+      } else if (item.whitelist?.source === 'global') {
+        itemForm.whitelist = { source: 'global' }
+      }
+    } else {
+      newThemeMode.value = !app.themes.length
+      newThemeName.value = !app.themes.length ? '日常学习' : ''
+      Object.assign(itemForm, {
+        id: uid(),
+        themeId: themeId || app.themes[0]?.id || '',
+        title: '',
+        note: '',
+        mode: 'countdown',
+        minutes: defaultMinutes.value,
+        order: app.items.length,
+      })
     }
-  } else {
-    newThemeMode.value = !app.themes.length
-    newThemeName.value = !app.themes.length ? '日常学习' : ''
-    Object.assign(itemForm, {
-      id: uid(),
-      themeId: themeId || app.themes[0]?.id || '',
-      title: '',
-      note: '',
-      mode: 'countdown',
-      minutes: defaultMinutes.value,
-      order: app.items.length,
-    })
-  }
-  formError.value = ''
-  sheet.value = 'item'
+    formError.value = ''
+  })
 }
 function onItemThemeSelect(event: Event) {
   const value = (event.target as HTMLSelectElement).value
@@ -287,10 +332,13 @@ async function submitItem(startAfter = false) {
     const created = app.items.find((i) => i.id === payload.id) ?? payload
     sheet.value = null
     itemDeleteConfirm.value = false
-    busy.value = false
     if (startAfter) {
       await waitForDialogClose()
-      await begin(created)
+      if (blocker.value) {
+        app.notify(blocker.value.text)
+      } else {
+        await startFocusInner(created)
+      }
     }
   } catch (e) {
     formError.value = e instanceof Error ? e.message : String(e)
@@ -322,9 +370,7 @@ async function execute(operation: () => Promise<unknown>) {
     busy.value = false
   }
 }
-async function runStart(item: FocusItem | null, requestedMode?: Mode, requestedMinutes?: number) {
-  if (busy.value) return
-  busy.value = true
+async function startFocusInner(item: FocusItem | null, requestedMode?: Mode, requestedMinutes?: number) {
   try {
     if (requestedMode !== undefined) await app.start(item, requestedMode, requestedMinutes)
     else await app.start(item)
@@ -347,6 +393,13 @@ async function runStart(item: FocusItem | null, requestedMode?: Mode, requestedM
         sheet.value = 'startError'
       }
     }
+  }
+}
+async function runStart(item: FocusItem | null, requestedMode?: Mode, requestedMinutes?: number) {
+  if (busy.value) return
+  busy.value = true
+  try {
+    await startFocusInner(item, requestedMode, requestedMinutes)
   } finally {
     busy.value = false
   }
@@ -381,19 +434,25 @@ async function startFree() {
     return
   }
   const mode = freeForm.mode
+  busy.value = true
   formError.value = ''
   sheet.value = null
-  await waitForDialogClose()
-  await runStart(null, mode, minutes)
+  try {
+    await waitForDialogClose()
+    await startFocusInner(null, mode, minutes)
+  } finally {
+    busy.value = false
+  }
 }
 function openFree() {
   if (blocker.value) {
     app.notify(blocker.value.text)
     return
   }
-  freeForm.minutes = defaultMinutes.value
-  formError.value = ''
-  sheet.value = 'free'
+  return openTasksSheet('free', () => {
+    freeForm.minutes = defaultMinutes.value
+    formError.value = ''
+  })
 }
 function clearStartErrorSheet() {
   sheet.value = null

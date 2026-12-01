@@ -74,6 +74,7 @@ const app = useApp(),
   protectionState = ref<ProtectionStatus | null>(null)
 
 let protectionRevision = 0
+let sheetSwitching = false
 
 // Standby state
 const standbyMode = ref<Mode>('countdown')
@@ -152,27 +153,48 @@ function hasOtherOpenDialog() {
 }
 
 async function openFocusSheet(target: Exclude<FocusSheet, null>) {
-  if (busy.value) return
-  if (petOpen.value || studyOpen.value) {
+  if (busy.value || sheetSwitching) return
+  if (petOpen.value || studyOpen.value || (focusSheet.value === null && hasOtherOpenDialog())) {
+    sheetSwitching = true
     petOpen.value = false
     studyOpen.value = false
-    await waitForDialogClose()
-  } else if (focusSheet.value === null && hasOtherOpenDialog()) {
-    await waitForDialogClose()
+    try {
+      await waitForDialogClose()
+      if (!busy.value) focusSheet.value = target
+    } finally {
+      sheetSwitching = false
+    }
+    return
   }
   focusSheet.value = target
 }
 
 async function openStudyFromCapsule() {
-  if (busy.value || focusSheet.value !== null || petOpen.value) return
-  if (hasOtherOpenDialog()) await waitForDialogClose()
+  if (busy.value || sheetSwitching || focusSheet.value !== null || petOpen.value || studyOpen.value) return
+  if (hasOtherOpenDialog()) {
+    sheetSwitching = true
+    try {
+      await waitForDialogClose()
+    } finally {
+      sheetSwitching = false
+    }
+    if (busy.value || focusSheet.value !== null || petOpen.value || studyOpen.value) return
+  }
   studyInitialView.value = studyCapsule.value.tone === 'warning' ? 'permissions' : 'home'
   studyOpen.value = true
 }
 
 async function openPetPicker() {
-  if (busy.value || focusSheet.value !== null || studyOpen.value) return
-  if (hasOtherOpenDialog()) await waitForDialogClose()
+  if (busy.value || sheetSwitching || focusSheet.value !== null || studyOpen.value || petOpen.value) return
+  if (hasOtherOpenDialog()) {
+    sheetSwitching = true
+    try {
+      await waitForDialogClose()
+    } finally {
+      sheetSwitching = false
+    }
+    if (busy.value || focusSheet.value !== null || studyOpen.value || petOpen.value) return
+  }
   petOpen.value = true
 }
 
@@ -524,12 +546,17 @@ async function chooseStandbyItem(item: FocusItem | null) {
 
 async function quickStartItem(item: FocusItem | null) {
   if (busy.value) return
+  busy.value = true
   focusSheet.value = null
-  await waitForDialogClose()
-  await app.selectStandbyItem(item?.id ?? null).catch(() => {})
-  const mode = item ? item.mode : 'countdown'
-  const mins = item ? item.minutes : defaultMinutes.value
-  await startFocusSession(item, mode, mins)
+  try {
+    await waitForDialogClose()
+    await app.selectStandbyItem(item?.id ?? null).catch(() => {})
+    const mode = item ? item.mode : 'countdown'
+    const mins = item ? item.minutes : defaultMinutes.value
+    await startFocusSessionInner(item, mode, mins)
+  } finally {
+    busy.value = false
+  }
 }
 
 async function goManageTasks() {
@@ -757,11 +784,19 @@ const autoRestPending = computed(() =>
 )
 
 async function backHome() {
-  await saveNoteIfChanged()
-  if (autoRestPending.value) {
-    await app.exitRest()
+  if (busy.value) return
+  busy.value = true
+  try {
+    await saveNoteIfChanged()
+    if (autoRestPending.value) {
+      await app.exitRest()
+    }
+    app.dismissResult()
+  } catch (e) {
+    app.notify(e instanceof Error ? e.message : String(e))
+  } finally {
+    busy.value = false
   }
-  app.dismissResult()
 }
 
 async function goSafety(path: string) {
@@ -841,13 +876,13 @@ async function clearUnreadyAndRetry() {
 
 async function rest() {
   if (busy.value) return
-  await saveNoteIfChanged()
-  if (autoRestPending.value) {
-    await router.replace('/rest')
-    return
-  }
   busy.value = true
   try {
+    await saveNoteIfChanged()
+    if (autoRestPending.value) {
+      await router.replace('/rest')
+      return
+    }
     await app.startRest()
     await router.replace('/rest')
   } catch (error) {

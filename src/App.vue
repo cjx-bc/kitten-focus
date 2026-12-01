@@ -390,7 +390,7 @@ onBeforeUnmount(() => {
 </template>
 <style scoped>
 .toast[popover] {
-  inset: auto auto 110px 50%;
+  inset: auto auto calc(var(--nav-height) + env(safe-area-inset-bottom) + 20px) 50%;
   margin: 0;
   border: 0;
   padding: 12px 20px;

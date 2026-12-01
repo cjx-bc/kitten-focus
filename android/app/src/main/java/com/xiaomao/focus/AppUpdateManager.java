@@ -238,14 +238,6 @@ final class AppUpdateManager {
             .put("metered", metered()).put("canInstall", canInstall());
     }
 
-    static boolean shouldFallback(UpdateRelease release, int reason, boolean alreadyUsed) {
-        if (alreadyUsed || release.url.startsWith(UpdateRelease.ORIGIN + "/")) return false;
-        return (reason >= 400 && reason < 600) || reason == DownloadManager.ERROR_HTTP_DATA_ERROR
-            || reason == DownloadManager.ERROR_UNHANDLED_HTTP_CODE
-            || reason == DownloadManager.ERROR_TOO_MANY_REDIRECTS || reason == DownloadManager.ERROR_CANNOT_RESUME
-            || reason == DownloadManager.ERROR_UNKNOWN;
-    }
-
     static boolean canTryNext(UpdateRelease release, int route, int state, int reason, boolean retryOrStall) {
         return route >= 0 && route + 1 < release.downloadUrls.size()
             && (retryOrStall || (state == DownloadManager.STATUS_FAILED && retryableNetworkReason(reason)));

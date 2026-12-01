@@ -33,10 +33,13 @@ async function loadRelease() {
     next.size > 268435456
   )
     throw new Error('版本信息不完整')
-  next.downloadUrls = next.downloadUrls || [
-    next.url,
-    next.url.replace('https://download-focus.linma.asia', 'https://47.251.9.162'),
-  ]
+  if (!next.downloadUrls) {
+    const fallbackUrl = next.url.replace(
+      'https://download-focus.linma.asia',
+      'https://47.251.9.162',
+    )
+    next.downloadUrls = fallbackUrl !== next.url ? [next.url, fallbackUrl] : [next.url]
+  }
   if (
     !Array.isArray(next.downloadUrls) ||
     !next.downloadUrls.length ||
@@ -99,7 +102,7 @@ async function transfer(url, expected) {
 }
 
 async function download(event) {
-  if (!window.crypto?.subtle || !window.AbortSignal?.timeout) return
+  if (!release || !window.crypto?.subtle || !window.AbortSignal?.timeout) return
   event.preventDefault()
   if (controller) return
   main.setAttribute('aria-disabled', 'true')
@@ -108,7 +111,7 @@ async function download(event) {
   progress.hidden = false
   status.textContent = '正在准备下载…'
   try {
-    const current = release || (await loadRelease())
+    const current = release
     let blob, lastError
     for (let route = 0; route < current.downloadUrls.length; route++) {
       if (route) {
