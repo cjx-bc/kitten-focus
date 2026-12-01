@@ -2,13 +2,16 @@ package com.xiaomao.focus;
 
 import android.app.Notification;
 import android.app.Service;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.ServiceInfo;
 import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.PowerManager;
 import androidx.core.app.ServiceCompat;
 import androidx.core.content.ContextCompat;
 import org.json.JSONObject;
@@ -29,11 +32,51 @@ public final class FocusKeepAliveService extends Service {
     private final Handler watchdogHandler = new Handler(Looper.getMainLooper());
     private final ExecutorService watchdogExecutor = Executors.newSingleThreadExecutor();
     private volatile boolean watchdogActive;
+    private volatile boolean screenInteractive = true;
+    private boolean screenReceiverRegistered = false;
+
+    static boolean shouldScheduleWatchdog(boolean serviceRunning, boolean watchdogActive, boolean screenInteractive) {
+        return serviceRunning && watchdogActive && screenInteractive;
+    }
+
+    private final BroadcastReceiver screenReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (intent == null) return;
+            String action = intent.getAction();
+            Context app = getApplicationContext();
+            if (Intent.ACTION_SCREEN_OFF.equals(action)) {
+                screenInteractive = false;
+                watchdogHandler.removeCallbacks(watchdogTick);
+                UsageAppMonitor.onScreenOff();
+                FocusBlockOverlay.onScreenOff();
+            } else if (Intent.ACTION_SCREEN_ON.equals(action) || Intent.ACTION_USER_PRESENT.equals(action)) {
+                boolean interactive = isDeviceScreenInteractive(app);
+                screenInteractive = interactive;
+                if (shouldScheduleWatchdog(running, watchdogActive, interactive)) {
+                    watchdogHandler.removeCallbacks(watchdogTick);
+                    watchdogHandler.post(watchdogTick);
+                }
+                UsageAppMonitor.onScreenActive();
+                FocusBlockOverlay.onScreenActive(app);
+            }
+        }
+    };
+
+    private static boolean isDeviceScreenInteractive(Context context) {
+        if (context == null) return true;
+        try {
+            PowerManager pm = context.getSystemService(PowerManager.class);
+            return pm == null || pm.isInteractive();
+        } catch (RuntimeException ignored) {
+            return true;
+        }
+    }
 
     private final Runnable watchdogTick = new Runnable() {
         @Override
         public void run() {
-            if (!running || !watchdogActive) return;
+            if (!shouldScheduleWatchdog(running, watchdogActive, screenInteractive)) return;
             final Context app = getApplicationContext();
             try {
                 watchdogExecutor.execute(() -> {
@@ -61,7 +104,7 @@ public final class FocusKeepAliveService extends Service {
                         }
                     } catch (Exception ignored) {
                     } finally {
-                        if (shouldContinue && running && watchdogActive) {
+                        if (shouldScheduleWatchdog(shouldContinue && running, watchdogActive, screenInteractive)) {
                             watchdogHandler.removeCallbacks(watchdogTick);
                             watchdogHandler.postDelayed(watchdogTick, WATCHDOG_INTERVAL_MS);
                         }
@@ -71,6 +114,17 @@ public final class FocusKeepAliveService extends Service {
             }
         }
     };
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        screenInteractive = isDeviceScreenInteractive(this);
+        IntentFilter filter = new IntentFilter(Intent.ACTION_SCREEN_OFF);
+        filter.addAction(Intent.ACTION_SCREEN_ON);
+        filter.addAction(Intent.ACTION_USER_PRESENT);
+        ContextCompat.registerReceiver(this, screenReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED);
+        screenReceiverRegistered = true;
+    }
 
     static boolean isRunning() {
         return running;
@@ -205,8 +259,11 @@ public final class FocusKeepAliveService extends Service {
         }
         Reminders.scheduleKeepAliveHeartbeat(this);
         watchdogActive = true;
+        screenInteractive = isDeviceScreenInteractive(this);
         watchdogHandler.removeCallbacks(watchdogTick);
-        watchdogHandler.postDelayed(watchdogTick, WATCHDOG_INTERVAL_MS);
+        if (shouldScheduleWatchdog(running, watchdogActive, screenInteractive)) {
+            watchdogHandler.postDelayed(watchdogTick, WATCHDOG_INTERVAL_MS);
+        }
         return START_STICKY;
     }
 
@@ -238,6 +295,13 @@ public final class FocusKeepAliveService extends Service {
         watchdogActive = false;
         watchdogHandler.removeCallbacksAndMessages(null);
         watchdogExecutor.shutdownNow();
+        if (screenReceiverRegistered) {
+            screenReceiverRegistered = false;
+            try {
+                unregisterReceiver(screenReceiver);
+            } catch (IllegalArgumentException ignored) {
+            }
+        }
         UsageAppMonitor.stop();
         FocusBlockOverlay.dismiss();
         WhiteNoisePlayer.getInstance(this).stop();

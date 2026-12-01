@@ -7,16 +7,58 @@ import android.content.pm.ApplicationInfo;
 import android.os.SystemClock;
 import android.view.accessibility.AccessibilityNodeInfo;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import org.json.JSONObject;
 
 final class AndroidAntiCloseSystem implements AntiCloseSystem {
     private static final long APP_LABEL_CACHE_TTL_MS = 30_000L;
+    private static final long SYSTEM_SURFACE_CACHE_TTL_MS = 60_000L;
     private static final Object APP_LABEL_CACHE_LOCK = new Object();
     private static String cachedPackageName = "";
     private static String cachedOwnLabel = "";
     private static String cachedUniqueLabel = "";
     private static long cachedAtMono = -1L;
+    private static final SystemSurfaceCache SURFACE_CACHE = new SystemSurfaceCache(SYSTEM_SURFACE_CACHE_TTL_MS);
+
+    static final class SystemSurfaceCache {
+        private static final class Entry {
+            final boolean isSystem;
+            final long cachedAtMono;
+
+            Entry(boolean isSystem, long cachedAtMono) {
+                this.isSystem = isSystem;
+                this.cachedAtMono = cachedAtMono;
+            }
+        }
+
+        private final long ttlMs;
+        private final Map<String, Entry> entries = new HashMap<>();
+
+        SystemSurfaceCache(long ttlMs) {
+            this.ttlMs = ttlMs;
+        }
+
+        synchronized boolean isSystemPackage(Context context, String pkg, long nowMono, SystemPackageCheck check) {
+            if (pkg == null || pkg.isEmpty()) return false;
+            Entry existing = entries.get(pkg);
+            if (existing != null && nowMono >= existing.cachedAtMono && (nowMono - existing.cachedAtMono) < ttlMs) {
+                return existing.isSystem;
+            }
+            boolean result = check != null && check.isSystemPackage(context, pkg);
+            entries.put(pkg, new Entry(result, nowMono));
+            return result;
+        }
+
+        synchronized void invalidate() {
+            entries.clear();
+        }
+    }
+
+    static void invalidateSystemSurfaceCache() {
+        SURFACE_CACHE.invalidate();
+    }
 
     interface PullbackDispatcher {
         boolean dispatch(Context context, String target);
@@ -30,8 +72,9 @@ final class AndroidAntiCloseSystem implements AntiCloseSystem {
     private final FocusProtection.AccessibilityState state;
     private final PullbackDispatcher pullbackDispatcher;
     private final SystemPackageCheck systemPackageCheck;
+    private final boolean useSurfaceCache;
     AndroidAntiCloseSystem(Context context, FocusProtection.AccessibilityState state) {
-        this(context, state, FocusAccessibilityService::returnToFocus, AndroidAntiCloseSystem::hasSystemApplicationFlag);
+        this(context, state, FocusAccessibilityService::returnToFocus, null);
     }
     AndroidAntiCloseSystem(
         Context context,
@@ -42,6 +85,7 @@ final class AndroidAntiCloseSystem implements AntiCloseSystem {
         this.context = context;
         this.state = state;
         this.pullbackDispatcher = pullbackDispatcher != null ? pullbackDispatcher : FocusAccessibilityService::returnToFocus;
+        this.useSurfaceCache = systemPackageCheck == null;
         this.systemPackageCheck = systemPackageCheck != null ? systemPackageCheck : AndroidAntiCloseSystem::hasSystemApplicationFlag;
     }
     private static boolean hasSystemApplicationFlag(Context context, String pkg) {
@@ -69,6 +113,9 @@ final class AndroidAntiCloseSystem implements AntiCloseSystem {
             || "com.hihonor.systemmanager".equals(pkg)
             || "com.samsung.android.lool".equals(pkg)
             || "com.samsung.android.packageinstaller".equals(pkg))) return false;
+        if (useSurfaceCache) {
+            return SURFACE_CACHE.isSystemPackage(context, pkg, SystemClock.elapsedRealtime(), systemPackageCheck);
+        }
         return systemPackageCheck.isSystemPackage(context, pkg);
     }
     static boolean isAppLabelCacheFresh(

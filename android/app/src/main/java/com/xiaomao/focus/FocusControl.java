@@ -569,6 +569,24 @@ final class FocusControl {
     }
 
     JSONObject loadData() throws JSONException { return store.loadData(); }
+    /** Single-read accessibility fast path: checks guards and returns observation in one store lock. */
+    JSONObject observeForAccessibility(boolean checkGuards, String packageName, String className, boolean[] handledByGuard) throws JSONException {
+        synchronized (store) {
+            JSONObject observation = observeSessionStateLocked();
+            if (checkGuards) {
+                if (antiClose.window(observation, packageName, className)) {
+                    if (handledByGuard != null && handledByGuard.length > 0) handledByGuard[0] = true;
+                    return observation;
+                }
+                if (navigation.window(observation, packageName, className)) {
+                    if (handledByGuard != null && handledByGuard.length > 0) handledByGuard[0] = true;
+                    return observation;
+                }
+            }
+            return observation;
+        }
+    }
+
     /** OS-event command; callers must supply actual package/class from accessibility. */
     boolean navigationWindow(String packageName, String className) throws JSONException {
         synchronized (store) { return navigation.window(observeSessionStateLocked(), packageName, className); }

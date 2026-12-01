@@ -38,9 +38,17 @@ final class FocusProtection {
     private static volatile String executionFailure = "";
     private static long exceptionsChecked;
     private static Set<String> cachedNecessary = new HashSet<>();
+    private static long imeChecked;
+    private static String cachedImePackage = "";
     static void executionFailed(Exception error) { executionFailure = "无法显示应用阻挡页：" + error.getClass().getSimpleName(); }
     static void executionSucceeded() { executionFailure = ""; }
-    static synchronized void invalidateNecessary() { exceptionsChecked = 0; }
+    static synchronized void invalidateNecessary() {
+        exceptionsChecked = 0;
+        imeChecked = 0;
+        cachedImePackage = "";
+        AndroidAntiCloseSystem.invalidateSystemSurfaceCache();
+        FocusNavigation.invalidateLauncherCache();
+    }
 
     static JSONObject preferences(LocalStore store) throws JSONException {
         return preferencesFromData(store.read("data"));
@@ -431,10 +439,16 @@ final class FocusProtection {
         return result;
     }
 
-    static String currentInputMethodPackage(Context context) {
+    static synchronized String currentInputMethodPackage(Context context) {
+        long now = SystemClock.elapsedRealtime();
+        if (imeChecked > 0L && now >= imeChecked && (now - imeChecked) < 30_000L) {
+            return cachedImePackage;
+        }
         String input = Settings.Secure.getString(context.getContentResolver(), Settings.Secure.DEFAULT_INPUT_METHOD);
         ComponentName keyboard = input == null ? null : ComponentName.unflattenFromString(input);
-        return keyboard == null ? "" : keyboard.getPackageName();
+        cachedImePackage = keyboard == null ? "" : keyboard.getPackageName();
+        imeChecked = now;
+        return cachedImePackage;
     }
 
     static boolean isTransientOverlayPackage(Context context, String packageName) {

@@ -40,6 +40,7 @@ import androidx.core.view.WindowInsetsControllerCompat;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
@@ -132,6 +133,45 @@ final class FocusBlockOverlay {
     private static final long WHITELIST_LAUNCH_GRACE_MS = 2500L;
     private static final ExecutorService WORKER = Executors.newSingleThreadExecutor();
     private static final LifecycleGate LIFECYCLE = new LifecycleGate();
+    private static final WhitelistAppCache WHITELIST_APP_CACHE = new WhitelistAppCache();
+
+    static final class WhitelistAppCache {
+        interface Resolver {
+            List<String[]> resolve(JSONArray whitelistPackages);
+        }
+
+        private String cachedSessionId = "";
+        private String cachedPackagesKey = "";
+        private List<String[]> cachedApps = Collections.emptyList();
+
+        synchronized List<String[]> getOrResolve(String sessionId, JSONArray whitelistPackages, Resolver resolver) {
+            String id = sessionId == null ? "" : sessionId;
+            String pkgKey = whitelistPackages == null ? "" : whitelistPackages.toString();
+            if (!id.isEmpty() && id.equals(cachedSessionId) && pkgKey.equals(cachedPackagesKey)) {
+                return cachedApps;
+            }
+            List<String[]> resolved = resolver == null ? Collections.emptyList() : resolver.resolve(whitelistPackages);
+            List<String[]> copy = resolved == null
+                ? Collections.emptyList()
+                : Collections.unmodifiableList(new ArrayList<>(resolved));
+            if (!id.isEmpty()) {
+                cachedSessionId = id;
+                cachedPackagesKey = pkgKey;
+                cachedApps = copy;
+            } else {
+                cachedSessionId = "";
+                cachedPackagesKey = "";
+                cachedApps = Collections.emptyList();
+            }
+            return copy;
+        }
+
+        synchronized void clear() {
+            cachedSessionId = "";
+            cachedPackagesKey = "";
+            cachedApps = Collections.emptyList();
+        }
+    }
 
     static final class LifecycleGate {
         private final AtomicLong renderGen = new AtomicLong(0L);
@@ -616,6 +656,40 @@ final class FocusBlockOverlay {
         }
     }
 
+    static boolean shouldContinueTick(
+        boolean currentTick,
+        boolean hasOverlayView,
+        boolean activeMode,
+        boolean interactive,
+        boolean keyguardLocked
+    ) {
+        return currentTick && hasOverlayView && activeMode && interactive && !keyguardLocked;
+    }
+
+    static void onScreenOff() {
+        LIFECYCLE.invalidateTickOnly();
+        Handler handler = mainHandler();
+        Runnable pendingTick = activeTickRunnable;
+        if (handler != null && pendingTick != null) {
+            handler.removeCallbacks(pendingTick);
+        }
+        activeTickRunnable = null;
+    }
+
+    static void onScreenActive(Context context) {
+        if (context == null) return;
+        Context app = context.getApplicationContext();
+        KeyguardManager km = app.getSystemService(KeyguardManager.class);
+        if (km != null && km.isKeyguardLocked()) return;
+        PowerManager pm = app.getSystemService(PowerManager.class);
+        if (pm != null && !pm.isInteractive()) return;
+        if (overlayView != null) {
+            refreshCurrentOverlayAsync(app);
+        } else if (mainForeground && !safeRouteSuppressed && canAttachOverlay(app)) {
+            refreshFromControlAsync(app);
+        }
+    }
+
     static void syncForActiveSession(Context context) {
         if (context == null) return;
         if (overlayView != null) {
@@ -718,21 +792,19 @@ final class FocusBlockOverlay {
         Runnable tick = new Runnable() {
             @Override
             public void run() {
-                if (!LIFECYCLE.isCurrentTick(tickToken) || overlayView == null || currentMode == Mode.NONE) {
-                    LIFECYCLE.releaseTick(tickToken);
-                    if (activeTickRunnable == this) activeTickRunnable = null;
-                    return;
-                }
                 PowerManager pm = app.getSystemService(PowerManager.class);
                 KeyguardManager km = app.getSystemService(KeyguardManager.class);
-                if ((pm != null && !pm.isInteractive()) || (km != null && km.isKeyguardLocked())) {
-                    Handler main = mainHandler();
-                    if (main != null && LIFECYCLE.isCurrentTick(tickToken) && overlayView != null) {
-                        main.postDelayed(this, TICK_INTERVAL_MS);
-                    } else {
-                        LIFECYCLE.releaseTick(tickToken);
-                        if (activeTickRunnable == this) activeTickRunnable = null;
-                    }
+                boolean interactive = pm == null || pm.isInteractive();
+                boolean keyguardLocked = km != null && km.isKeyguardLocked();
+                if (!shouldContinueTick(
+                    LIFECYCLE.isCurrentTick(tickToken),
+                    overlayView != null,
+                    currentMode != Mode.NONE,
+                    interactive,
+                    keyguardLocked
+                )) {
+                    LIFECYCLE.releaseTick(tickToken);
+                    if (activeTickRunnable == this) activeTickRunnable = null;
                     return;
                 }
                 final Runnable self = this;
@@ -1686,10 +1758,16 @@ final class FocusBlockOverlay {
         JSONObject focusSession = focusObj == null ? null : focusObj.optJSONObject("session");
 
         JSONObject session = lockSession != null ? lockSession : focusSession;
-        if (session == null) return s;
+        if (session == null) {
+            WHITELIST_APP_CACHE.clear();
+            return s;
+        }
 
         String state = session.optString("state", "");
-        if ("finished".equals(state) || "cancelled".equals(state)) return s;
+        if ("finished".equals(state) || "cancelled".equals(state)) {
+            WHITELIST_APP_CACHE.clear();
+            return s;
+        }
 
         s.active = true;
         s.isLock = lockSession != null || LockEngine.owns(session);
@@ -1721,7 +1799,12 @@ final class FocusBlockOverlay {
         s.studyOrLock = s.isLock || study || studyLocked;
         s.temporaryAccessAllowed = protection == null || protection.optBoolean("temporaryAccessAllowed", true);
         s.whitelistPackages = protection == null ? null : protection.optJSONArray("whitelist");
-        s.whitelistApps = FocusProtection.resolveWhitelistApps(app, s.whitelistPackages);
+        String sessionId = session.optString("id", "");
+        s.whitelistApps = WHITELIST_APP_CACHE.getOrResolve(
+            sessionId,
+            s.whitelistPackages,
+            packages -> FocusProtection.resolveWhitelistApps(app, packages)
+        );
 
         JSONObject tempAccess = session.optJSONObject("temporaryAccess");
         if (tempAccess != null) {
