@@ -5,14 +5,51 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
+import android.os.SystemClock;
 import org.json.JSONException;
 import org.json.JSONObject;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.Set;
 
 /** Original bounded navigation executor. No device-owner or lock-task claim. */
 final class FocusNavigation {
     static final String OPTION = "navigationHomeRecents";
+    private static final long LAUNCHER_CACHE_TTL_MS = 30_000L;
+    private static final LauncherCache LAUNCHER_CACHE = new LauncherCache(LAUNCHER_CACHE_TTL_MS);
+
+    interface LauncherResolver {
+        Set<String> resolve();
+    }
+
+    static final class LauncherCache {
+        private final long ttlMs;
+        private Set<String> cached = Collections.emptySet();
+        private long cachedAtMono = -1L;
+
+        LauncherCache(long ttlMs) {
+            this.ttlMs = ttlMs;
+        }
+
+        synchronized Set<String> getLaunchers(long nowMono, LauncherResolver resolver) {
+            if (cachedAtMono >= 0L && nowMono >= cachedAtMono && (nowMono - cachedAtMono) < ttlMs) {
+                return cached;
+            }
+            Set<String> resolved = resolver == null ? Collections.emptySet() : resolver.resolve();
+            cached = resolved == null ? Collections.emptySet() : Collections.unmodifiableSet(new HashSet<>(resolved));
+            cachedAtMono = nowMono;
+            return cached;
+        }
+
+        synchronized void invalidate() {
+            cached = Collections.emptySet();
+            cachedAtMono = -1L;
+        }
+    }
+
+    static void invalidateLauncherCache() {
+        LAUNCHER_CACHE.invalidate();
+    }
     interface Device {
         boolean supported();
         boolean authorized();
@@ -44,25 +81,30 @@ final class FocusNavigation {
     }
 
     static Device android(Context context, FocusProtection.AccessibilityState state) {
+        final Context app = context.getApplicationContext();
         return new Device() {
-            private java.util.List<ResolveInfo> homeActivities() {
-                Intent home = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
-                return context.getPackageManager().queryIntentActivities(home, PackageManager.MATCH_DEFAULT_ONLY);
+            private Set<String> resolveLaunchers() {
+                return LAUNCHER_CACHE.getLaunchers(SystemClock.elapsedRealtime(), () -> {
+                    Intent home = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
+                    java.util.List<ResolveInfo> homes = app.getPackageManager()
+                        .queryIntentActivities(home, PackageManager.MATCH_DEFAULT_ONLY);
+                    Set<String> names = new HashSet<>();
+                    if (homes != null) {
+                        for (ResolveInfo info : homes) {
+                            if (info.activityInfo != null) names.add(info.activityInfo.packageName);
+                        }
+                    }
+                    return names;
+                });
             }
-            private Set<String> launchers(java.util.List<ResolveInfo> homes) {
-                Set<String> names = new HashSet<>();
-                for (ResolveInfo info : homes) if (info.activityInfo != null) names.add(info.activityInfo.packageName);
-                return names;
-            }
-            public boolean supported() { return !launchers(homeActivities()).isEmpty(); }
-            public boolean authorized() { return state == null ? FocusProtection.authorized(context) : state.authorized(); }
+            public boolean supported() { return !resolveLaunchers().isEmpty(); }
+            public boolean authorized() { return state == null ? FocusProtection.authorized(app) : state.authorized(); }
             public boolean connected() { return state == null ? FocusAccessibilityService.connected() : state.connected(); }
             public String target(String pkg, String cls) {
-                java.util.List<ResolveInfo> homes = homeActivities();
-                return matchNavigationTarget(pkg, cls, launchers(homes), homes);
+                return matchNavigationTarget(pkg, cls, resolveLaunchers(), Collections.emptyList());
             }
             public void returnToFocus(String target) {
-                if (!FocusAccessibilityService.returnToFocus(context, target)) throw new IllegalStateException("无障碍导航执行器未连接");
+                if (!FocusAccessibilityService.returnToFocus(app, target)) throw new IllegalStateException("无障碍导航执行器未连接");
             }
         };
     }

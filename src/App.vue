@@ -234,7 +234,10 @@ function scheduleSplashReady() {
 const onCloseSheets = () => {
   updatePromptOpen.value = false
 }
+let unmounted = false
 let stopOverlayEvents: (() => void) | undefined
+let appStateHandle: { remove: () => Promise<void> } | undefined
+let backButtonHandle: { remove: () => Promise<void> } | undefined
 onMounted(async () => {
   window.addEventListener('open-recovery', onOpenRecovery)
   window.addEventListener('recovery-return-request', onRecoveryReturnRequest)
@@ -243,16 +246,20 @@ onMounted(async () => {
   window.addEventListener('ux-close-sheets', onCloseSheets)
   try {
     await app.init()
+    if (unmounted) return
     if (await consumeFocusReturn()) {
       if (app.lock.session) await router.replace('/lock')
       else if (app.focus.session) await router.replace('/focus')
     }
+    if (unmounted) return
     if (await consumeLockReturn()) await router.replace('/lock')
+    if (unmounted) return
     if (await consumeRecoveryReturn()) await openRecoveryPreempting()
+    if (unmounted) return
     void updates.init()
     if (native) {
       void syncFocusOverlayState(route.path)
-      stopOverlayEvents = await onNativeOverlayEvent({
+      const stopOverlay = await onNativeOverlayEvent({
         onNavigate: (path) => {
           void router.push(path)
         },
@@ -268,15 +275,24 @@ onMounted(async () => {
           app.clearWhiteNoiseNoisyPause()
         },
       })
-      await CapacitorApp.addListener('appStateChange', (state) => {
+      if (unmounted) {
+        stopOverlay()
+        return
+      }
+      stopOverlayEvents = stopOverlay
+      const nextAppStateHandle = await CapacitorApp.addListener('appStateChange', (state) => {
         if (state.isActive) {
           void syncFocusOverlayState(route.path)
           void app.tick()
-          void updates.refresh().catch(() => {})
-          void updates.check()
+          void updates.syncForeground()
         }
       })
-      await CapacitorApp.addListener('backButton', () => {
+      if (unmounted) {
+        void nextAppStateHandle.remove().catch(() => {})
+        return
+      }
+      appStateHandle = nextAppStateHandle
+      const nextBackButtonHandle = await CapacitorApp.addListener('backButton', () => {
         const dialogs = document.querySelectorAll<HTMLDialogElement>('dialog[open]')
         if (dialogs.length)
           dialogs[dialogs.length - 1]!.dispatchEvent(
@@ -300,6 +316,11 @@ onMounted(async () => {
           void router.replace('/focus')
         }
       })
+      if (unmounted) {
+        void nextBackButtonHandle.remove().catch(() => {})
+        return
+      }
+      backButtonHandle = nextBackButtonHandle
     }
   } finally {
     await router.isReady().catch(() => {})
@@ -308,9 +329,17 @@ onMounted(async () => {
   }
 })
 onBeforeUnmount(() => {
+  unmounted = true
   clearAutoRestTimer()
   void wakeLock.dispose()
   stopOverlayEvents?.()
+  stopOverlayEvents = undefined
+  void appStateHandle?.remove().catch(() => {})
+  appStateHandle = undefined
+  void backButtonHandle?.remove().catch(() => {})
+  backButtonHandle = undefined
+  updates.dispose?.()
+  app.dispose?.()
   window.removeEventListener('open-recovery', onOpenRecovery)
   window.removeEventListener('recovery-return-request', onRecoveryReturnRequest)
   window.removeEventListener('focus-return-request', onFocusReturnRequest)
@@ -390,7 +419,7 @@ onBeforeUnmount(() => {
 </template>
 <style scoped>
 .toast[popover] {
-  inset: auto auto 110px 50%;
+  inset: auto auto calc(var(--nav-height) + env(safe-area-inset-bottom) + 20px) 50%;
   margin: 0;
   border: 0;
   padding: 12px 20px;

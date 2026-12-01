@@ -38,12 +38,23 @@ final class FocusProtection {
     private static volatile String executionFailure = "";
     private static long exceptionsChecked;
     private static Set<String> cachedNecessary = new HashSet<>();
+    private static long imeChecked;
+    private static String cachedImePackage = "";
     static void executionFailed(Exception error) { executionFailure = "无法显示应用阻挡页：" + error.getClass().getSimpleName(); }
     static void executionSucceeded() { executionFailure = ""; }
-    static synchronized void invalidateNecessary() { exceptionsChecked = 0; }
+    static synchronized void invalidateNecessary() {
+        exceptionsChecked = 0;
+        imeChecked = 0;
+        cachedImePackage = "";
+        AndroidAntiCloseSystem.invalidateSystemSurfaceCache();
+        FocusNavigation.invalidateLauncherCache();
+    }
 
     static JSONObject preferences(LocalStore store) throws JSONException {
-        JSONObject data = store.read("data");
+        return preferencesFromData(store.read("data"));
+    }
+
+    static JSONObject preferencesFromData(JSONObject data) {
         JSONObject prefs = data == null ? null : data.optJSONObject("preferences");
         JSONObject protection = prefs == null ? null : prefs.optJSONObject("protection");
         return protection == null ? new JSONObject() : protection;
@@ -155,14 +166,16 @@ final class FocusProtection {
         return selectedEnhancements(source);
     }
     static JSONObject capture(Context context, LocalStore store, JSONObject session, AccessibilityState accessibility) throws JSONException {
-        JSONObject prefs = resolveEffective(preferences(store));
+        return capture(context.getPackageName(), store.read("data"), session, accessibility);
+    }
+    static JSONObject capture(String ownPackage, JSONObject data, JSONObject session, AccessibilityState accessibility) throws JSONException {
+        JSONObject prefs = resolveEffective(preferencesFromData(data));
         boolean study = prefs.optBoolean("study", false);
         if (study && (!accessibility.authorized() || !accessibility.connected()))
             throw new IllegalStateException("学霸模式待授权：请开启「使用情况访问」与「悬浮窗」权限（或启用无障碍服务）");
         LinkedHashSet<String> packages = new LinkedHashSet<>();
         JSONArray selected = prefs.optJSONArray("globalWhitelist");
         String source = "global";
-        JSONObject data = store.read("data");
         JSONArray items = data == null ? null : data.optJSONArray("items");
         String itemId = session.optString("itemId", "");
         if (items != null && !itemId.isEmpty()) for (int i = 0; i < items.length(); i++) {
@@ -179,7 +192,7 @@ final class FocusProtection {
             Object value = selected.opt(i);
             if (value instanceof String && !((String) value).isEmpty()) packages.add((String) value);
         }
-        packages.add(context.getPackageName());
+        packages.add(ownPackage);
         JSONObject captured = new JSONObject().put("study", study).put("source", source)
             .put("whitelist", new JSONArray(packages)).put("enhancements", selectedEnhancements(prefs));
         if (!temporaryAccessAllowed(prefs)) captured.put("temporaryAccessAllowed", false);
@@ -198,7 +211,7 @@ final class FocusProtection {
         boolean appsOn = master && apps != null && apps.optBoolean("enabled", false);
         boolean strictOn = master && strict != null && strict.optBoolean("enabled", false);
         boolean quietOn = master && quiet != null && quiet.optBoolean("enabled", false);
-        resolved.put("study", appsOn && moduleSubBool(apps, "restrictApps", true));
+        resolved.put("study", appsOn && moduleSubBool(apps, "restrict", true));
         resolved.put("strict", strictOn && moduleSubBool(strict, "noPauseEnd", true));
         resolved.put("dnd", quietOn && moduleSubBool(quiet, "sound", true));
         resolved.put("interceptNotifications", quietOn && moduleSubBool(quiet, "intercept", true));
@@ -271,11 +284,16 @@ final class FocusProtection {
         boolean overlayGranted = AppUsageGuard.hasOverlayPermission(context);
         boolean a11yAuth = authorized(context);
         boolean a11yConn = FocusAccessibilityService.connected();
+        return resolveStatus(usageStatsGranted, overlayGranted, a11yAuth, a11yConn, preferences(store), observation);
+    }
+
+    static JSONObject resolveStatus(boolean usageStatsGranted, boolean overlayGranted, boolean a11yAuth, boolean a11yConn,
+            JSONObject rawPrefs, JSONObject observation) throws JSONException {
         String engine = AppUsageGuard.resolveEngine(usageStatsGranted, overlayGranted, a11yAuth, a11yConn);
         boolean usageOverlayReady = usageStatsGranted && overlayGranted;
         boolean granted = usageOverlayReady || a11yAuth;
         boolean connected = usageOverlayReady || (a11yAuth && a11yConn);
-        boolean preferred = resolveEffective(preferences(store)).optBoolean("study", false);
+        boolean preferred = resolveEffective(rawPrefs).optBoolean("study", false);
         JSONObject session = ControlSession.from(observation);
         JSONObject protection = session == null ? null : session.optJSONObject("protection");
         boolean requested = protection != null && protection.optBoolean("study");
@@ -370,11 +388,15 @@ final class FocusProtection {
 
     /** Uses only observeControl(), never the lifecycle read/settlement command. */
     static boolean shouldBlock(Context context, JSONObject observation, String packageName, String className) {
+        return shouldBlock(context.getPackageName(), context, observation, packageName, className);
+    }
+
+    static boolean shouldBlock(String ownPackage, Context context, JSONObject observation, String packageName, String className) {
         if (packageName == null || packageName.isEmpty() || observation.optBoolean("needsReconcile")
             || !("focus".equals(observation.optString("owner")) || "lock".equals(observation.optString("owner")))) return false;
         JSONObject session = ControlSession.from(observation);
         JSONObject protection = session == null ? null : session.optJSONObject("protection");
-        if (protection == null || context.getPackageName().equals(packageName)) return false;
+        if (protection == null || ownPackage.equals(packageName)) return false;
         if (!protection.optBoolean("study") || protection.optBoolean("applicationsWithdrawn")) return false;
         JSONObject temporary = session.optJSONObject("temporaryAccess");
         if (temporary != null && temporary.optLong("remainingMs") > 0 && packageName.equals(temporary.optString("targetPackage"))) return false;
@@ -417,10 +439,16 @@ final class FocusProtection {
         return result;
     }
 
-    static String currentInputMethodPackage(Context context) {
+    static synchronized String currentInputMethodPackage(Context context) {
+        long now = SystemClock.elapsedRealtime();
+        if (imeChecked > 0L && now >= imeChecked && (now - imeChecked) < 30_000L) {
+            return cachedImePackage;
+        }
         String input = Settings.Secure.getString(context.getContentResolver(), Settings.Secure.DEFAULT_INPUT_METHOD);
         ComponentName keyboard = input == null ? null : ComponentName.unflattenFromString(input);
-        return keyboard == null ? "" : keyboard.getPackageName();
+        cachedImePackage = keyboard == null ? "" : keyboard.getPackageName();
+        imeChecked = now;
+        return cachedImePackage;
     }
 
     static boolean isTransientOverlayPackage(Context context, String packageName) {

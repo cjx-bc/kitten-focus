@@ -412,5 +412,11 @@ describe('backup validation', () => {
     const [from, to] = periodRange('week', '')
     expect(from).toMatch(/^\d{4}-\d{2}-\d{2}$/)
     expect(to).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+
+    // Rolled-over dates (e.g. Feb 30, Apr 31) must fall back to today instead of rolling into next month
+    const now = new Date()
+    const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+    expect(periodRange('day', '2026-02-30')).toEqual([today, today])
+    expect(periodRange('month', '2026-04-31')).toEqual(periodRange('month', today))
   })
 })

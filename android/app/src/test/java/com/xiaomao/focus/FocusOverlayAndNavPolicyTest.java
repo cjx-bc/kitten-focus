@@ -3,11 +3,14 @@ package com.xiaomao.focus;
 import android.media.AudioManager;
 import android.view.KeyEvent;
 import com.xiaomao.focus.FocusBlockOverlay.Mode;
+import org.json.JSONArray;
 import org.junit.Test;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
@@ -250,5 +253,91 @@ public class FocusOverlayAndNavPolicyTest {
         assertFalse(FocusBlockOverlay.shouldUseCompactHeader(FocusBlockOverlay.SubPanel.NONE));
         assertFalse(FocusBlockOverlay.shouldUseCompactHeader(FocusBlockOverlay.SubPanel.CONFIRM_FINISH));
         assertFalse(FocusBlockOverlay.shouldUseCompactHeader(FocusBlockOverlay.SubPanel.SAFETY));
+    }
+
+    @Test
+    public void dropsStaleAsyncOverlaySnapshotsAndPreventsDuplicateTickLoopsAfterDismiss() {
+        FocusBlockOverlay.LifecycleGate gate = new FocusBlockOverlay.LifecycleGate();
+
+        // Stale async refresh/render before dismiss is discarded once dismissed
+        long preDismissCheck = gate.currentRenderToken();
+        long staleRender = gate.beginRender();
+        assertTrue(gate.isCurrentRender(staleRender));
+        assertFalse(gate.isCurrentRender(preDismissCheck));
+
+        gate.invalidate();
+        assertFalse(gate.isCurrentRender(staleRender));
+        assertFalse(gate.isCurrentRender(preDismissCheck));
+
+        // Rapid close -> reopen keeps only a single active 1s tick loop
+        long firstTick = gate.tryAcquireTick();
+        assertTrue(firstTick > 0L);
+        assertEquals(-1L, gate.tryAcquireTick());
+        assertTrue(gate.isCurrentTick(firstTick));
+
+        gate.invalidate();
+        assertFalse(gate.isCurrentTick(firstTick));
+
+        long reopenedRender = gate.beginRender();
+        assertTrue(gate.isCurrentRender(reopenedRender));
+        assertFalse(gate.isCurrentRender(staleRender));
+
+        long secondTick = gate.tryAcquireTick();
+        assertTrue(secondTick > firstTick);
+        assertFalse(gate.isCurrentTick(firstTick));
+        assertTrue(gate.isCurrentTick(secondTick));
+        assertEquals(-1L, gate.tryAcquireTick());
+
+        // Stale release from firstTick must not stop the active secondTick
+        gate.releaseTick(firstTick);
+        assertTrue(gate.isCurrentTick(secondTick));
+
+        gate.releaseTick(secondTick);
+        assertFalse(gate.isCurrentTick(secondTick));
+    }
+
+    @Test
+    public void cachesResolvedWhitelistAppLabelsPerSessionAcrossTicks() {
+        FocusBlockOverlay.WhitelistAppCache cache = new FocusBlockOverlay.WhitelistAppCache();
+        AtomicInteger pmQueries = new AtomicInteger(0);
+        JSONArray wl1 = new JSONArray(Arrays.asList("com.example.dict", "com.example.notes"));
+        JSONArray wl2 = new JSONArray(Arrays.asList("com.example.dict"));
+
+        FocusBlockOverlay.WhitelistAppCache.Resolver resolver = pkgs -> {
+            pmQueries.incrementAndGet();
+            if (pkgs == null || pkgs.length() == 1) {
+                return Collections.singletonList(new String[] { "com.example.dict", "词典" });
+            }
+            return Arrays.asList(
+                new String[] { "com.example.dict", "词典" },
+                new String[] { "com.example.notes", "笔记" }
+            );
+        };
+
+        List<String[]> tick1 = cache.getOrResolve("session-1", wl1, resolver);
+        List<String[]> tick2 = cache.getOrResolve("session-1", new JSONArray(Arrays.asList("com.example.dict", "com.example.notes")), resolver);
+        List<String[]> tick3 = cache.getOrResolve("session-1", wl1, resolver);
+
+        assertEquals(1, pmQueries.get());
+        assertEquals(2, tick1.size());
+        assertEquals(tick1, tick2);
+        assertEquals(tick1, tick3);
+
+        // New session triggers a fresh resolution and caches it for subsequent ticks
+        List<String[]> s2Tick1 = cache.getOrResolve("session-2", wl2, resolver);
+        List<String[]> s2Tick2 = cache.getOrResolve("session-2", wl2, resolver);
+        assertEquals(2, pmQueries.get());
+        assertEquals(1, s2Tick1.size());
+        assertEquals("词典", s2Tick1.get(0)[1]);
+        assertEquals(s2Tick1, s2Tick2);
+
+        // Empty sessionId never caches stale labels
+        cache.getOrResolve("", wl1, resolver);
+        cache.getOrResolve("", wl1, resolver);
+        assertEquals(4, pmQueries.get());
+
+        cache.clear();
+        cache.getOrResolve("session-2", wl2, resolver);
+        assertEquals(5, pmQueries.get());
     }
 }

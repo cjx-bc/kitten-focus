@@ -244,7 +244,7 @@ final class FocusControl {
         }
     }
     static void enforceFocusActionAllowed(JSONObject active, String action, boolean needsReconcile) {
-        if (!"read".equals(action) && active != null && active.optBoolean("strictMode")
+        if (!"read".equals(action) && !"reconcile".equals(action) && active != null && active.optBoolean("strictMode")
             && "countdown".equals(active.optString("mode")) && !needsReconcile) {
             throw new IllegalStateException("严格倒计时不能暂停、取消或提前结束；请等待本轮到期，帮助和故障恢复仍可进入");
         }
@@ -253,8 +253,8 @@ final class FocusControl {
     JSONObject focusAction(String action) throws JSONException {
         synchronized (store) {
             if (LockEngine.owns(store.read("active"))) {
-                if (!action.equals("read")) throw new IllegalStateException("请返回当前锁机处理");
-                lockAction("read", false);
+                if (!"read".equals(action) && !"reconcile".equals(action)) throw new IllegalStateException("请返回当前锁机处理");
+                lockAction(action, false);
                 return focus.observe();
             }
             JSONObject observation = observeSessionStateLocked();
@@ -386,8 +386,8 @@ final class FocusControl {
 
     JSONObject reconcile(boolean fromBoot) throws JSONException {
         synchronized (store) {
-            focus.action("read");
-            lock.action("read", false);
+            focus.action("reconcile");
+            lock.action("reconcile", false);
             rest.sync();
             JSONObject active = store.read("active");
             recovery.releaseFinished(active == null ? null : active.optString("id"));
@@ -569,6 +569,24 @@ final class FocusControl {
     }
 
     JSONObject loadData() throws JSONException { return store.loadData(); }
+    /** Single-read accessibility fast path: checks guards and returns observation in one store lock. */
+    JSONObject observeForAccessibility(boolean checkGuards, String packageName, String className, boolean[] handledByGuard) throws JSONException {
+        synchronized (store) {
+            JSONObject observation = observeSessionStateLocked();
+            if (checkGuards) {
+                if (antiClose.window(observation, packageName, className)) {
+                    if (handledByGuard != null && handledByGuard.length > 0) handledByGuard[0] = true;
+                    return observation;
+                }
+                if (navigation.window(observation, packageName, className)) {
+                    if (handledByGuard != null && handledByGuard.length > 0) handledByGuard[0] = true;
+                    return observation;
+                }
+            }
+            return observation;
+        }
+    }
+
     /** OS-event command; callers must supply actual package/class from accessibility. */
     boolean navigationWindow(String packageName, String className) throws JSONException {
         synchronized (store) { return navigation.window(observeSessionStateLocked(), packageName, className); }

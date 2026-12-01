@@ -13,12 +13,20 @@ import android.service.notification.NotificationListenerService;
 import android.service.notification.StatusBarNotification;
 import android.util.Log;
 import java.util.*;
+import java.util.concurrent.Executor;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /** Ordinary public NLS identity. Never cancels, copies, or re-posts another app's message. */
 public final class FocusNotificationListener extends NotificationListenerService {
     static final long REBIND_COOLDOWN_MS = 10_000L;
     static final long COMPONENT_TOGGLE_COOLDOWN_MS = 30_000L;
     static final long REBIND_VERIFY_DELAY_MS = 800L;
+    private static final ExecutorService IO_EXECUTOR = Executors.newSingleThreadExecutor(r -> {
+        Thread thread = new Thread(r, "cat-focus-nls-io");
+        thread.setDaemon(true);
+        return thread;
+    });
     private static volatile FocusNotificationListener listener;
     // Rebind state is guarded by FocusNotificationListener.class.
     private static long lastRebindRequestMs = 0L;
@@ -28,11 +36,82 @@ public final class FocusNotificationListener extends NotificationListenerService
         static final Handler HANDLER = new Handler(Looper.getMainLooper());
     }
 
+    interface SyncTarget {
+        void onPosted(NotificationSystem.Notice notice) throws Exception;
+        void onRemoved(String key, boolean snoozed, boolean clicked) throws Exception;
+        void onSynchronize() throws Exception;
+        void clearHealthError();
+        void recordHealthError(String errorClassName);
+    }
+
+    static void submitSync(
+        Executor executor,
+        NotificationSystem.Notice postedNotice,
+        String removedKey,
+        boolean snoozed,
+        boolean clicked,
+        SyncTarget target
+    ) {
+        if (executor == null || target == null) return;
+        executor.execute(() -> {
+            try {
+                if (postedNotice != null) {
+                    target.onPosted(postedNotice);
+                } else if (removedKey != null) {
+                    target.onRemoved(removedKey, snoozed, clicked);
+                } else {
+                    target.onSynchronize();
+                }
+                target.clearHealthError();
+            } catch (Exception error) {
+                // Only the class is surfaced; exception messages may contain Android notification content.
+                target.recordHealthError(error.getClass().getSimpleName());
+            }
+        });
+    }
+
+    private FocusControl cachedControl;
     private final Handler maintenance = new Handler(Looper.getMainLooper());
+    private final SyncTarget syncTarget = new SyncTarget() {
+        private FocusControl control() {
+            FocusControl existing = cachedControl;
+            if (existing == null) {
+                existing = new FocusControl(FocusNotificationListener.this);
+                cachedControl = existing;
+            }
+            return existing;
+        }
+
+        @Override
+        public void onPosted(NotificationSystem.Notice notice) throws Exception {
+            control().notificationPosted(notice);
+        }
+
+        @Override
+        public void onRemoved(String key, boolean snoozed, boolean clicked) throws Exception {
+            control().notificationRemoved(key, snoozed, clicked);
+        }
+
+        @Override
+        public void onSynchronize() throws Exception {
+            control().synchronizeNotifications();
+        }
+
+        @Override
+        public void clearHealthError() {
+            getSharedPreferences("catfocus-listener-health", MODE_PRIVATE).edit().remove("error").apply();
+        }
+
+        @Override
+        public void recordHealthError(String errorClassName) {
+            getSharedPreferences("catfocus-listener-health", MODE_PRIVATE).edit()
+                .putString("error", errorClassName).apply();
+        }
+    };
     private final Runnable renewLeases = new Runnable() {
         @Override public void run() {
             if (listener != FocusNotificationListener.this) return;
-            update(null, null, false);
+            submitSync(IO_EXECUTOR, null, null, false, false, syncTarget);
             maintenance.postDelayed(this, 15000);
         }
     };
@@ -121,30 +200,23 @@ public final class FocusNotificationListener extends NotificationListenerService
                 pendingRebindVerification = null;
             }
         }
-        update(null, null, false);
+        submitSync(IO_EXECUTOR, null, null, false, false, syncTarget);
         maintenance.removeCallbacks(renewLeases); maintenance.postDelayed(renewLeases, 15000);
     }
     @Override public void onListenerDisconnected() { maintenance.removeCallbacks(renewLeases); if (listener == this) listener = null; }
-    @Override public void onDestroy() { maintenance.removeCallbacks(renewLeases); if (listener == this) listener = null; super.onDestroy(); }
-    @Override public void onNotificationPosted(StatusBarNotification sbn) { update(sbn, null, false); }
-    @Override public void onNotificationRemoved(StatusBarNotification sbn, RankingMap ranking, int reason) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
-        try { new FocusControl(this).notificationRemoved(sbn.getKey(), reason == REASON_SNOOZED, reason == REASON_CLICK); }
-        catch (Exception error) { getSharedPreferences("catfocus-listener-health", MODE_PRIVATE).edit()
-            .putString("error", error.getClass().getSimpleName()).apply(); }
+    @Override public void onDestroy() { maintenance.removeCallbacks(renewLeases); if (listener == this) listener = null; cachedControl = null; super.onDestroy(); }
+    @Override public void onNotificationPosted(StatusBarNotification sbn) {
+        if (sbn == null) return;
+        NotificationSystem.Notice notice = metadata(sbn);
+        submitSync(IO_EXECUTOR, notice, null, false, false, syncTarget);
     }
-    private void update(StatusBarNotification posted, String removed, boolean snoozed) {
-        try {
-            FocusControl control = new FocusControl(this);
-            if (posted != null) control.notificationPosted(metadata(posted));
-            else if (removed != null) control.notificationRemoved(removed, snoozed);
-            else control.synchronizeNotifications();
-            getSharedPreferences("catfocus-listener-health", MODE_PRIVATE).edit().remove("error").apply();
-        } catch (Exception error) {
-            // Only the class is surfaced; exception messages may contain Android notification content.
-            getSharedPreferences("catfocus-listener-health", MODE_PRIVATE).edit()
-                .putString("error", error.getClass().getSimpleName()).apply();
-        }
+    @Override public void onNotificationRemoved(StatusBarNotification sbn, RankingMap ranking, int reason) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || sbn == null) return;
+        String key = sbn.getKey();
+        if (key == null) return;
+        boolean snoozed = reason == REASON_SNOOZED;
+        boolean clicked = reason == REASON_CLICK;
+        submitSync(IO_EXECUTOR, null, key, snoozed, clicked, syncTarget);
     }
     static NotificationSystem.Notice metadata(StatusBarNotification sbn) {
         Notification n = sbn.getNotification();

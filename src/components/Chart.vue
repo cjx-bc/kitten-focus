@@ -1,22 +1,19 @@
 <script setup lang="ts">
 import { ref, onMounted, onBeforeUnmount, watch } from 'vue'
 import { init, use, type ECharts, type EChartsCoreOption } from 'echarts/core'
-import { BarChart, PieChart, LineChart, CustomChart } from 'echarts/charts'
+import { BarChart, PieChart, CustomChart } from 'echarts/charts'
 import {
   GridComponent,
   TooltipComponent,
-  LegendComponent,
   MarkLineComponent,
 } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
 use([
   BarChart,
   PieChart,
-  LineChart,
   CustomChart,
   GridComponent,
   TooltipComponent,
-  LegendComponent,
   MarkLineComponent,
   CanvasRenderer,
 ])
@@ -44,7 +41,6 @@ onMounted(() => {
 watch(
   () => props.option,
   (value) => chart?.setOption(value, true),
-  { deep: true },
 )
 onBeforeUnmount(() => {
   observer?.disconnect()

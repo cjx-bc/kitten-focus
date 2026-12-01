@@ -25,6 +25,62 @@ final class UsageAppMonitor {
     private static final long LAUNCH_DEBOUNCE_MS = 1200L;
     private static final long OVERLAY_FALLBACK_DELAY_MS = 380L;
 
+    enum PollDirective {
+        POLL_ACTIVE,
+        PAUSE_ACCESSIBILITY,
+        PAUSE_SCREEN_OFF,
+        PAUSE_KEYGUARD,
+        STOPPED
+    }
+
+    interface PollScheduler {
+        void postImmediate();
+        void cancelPending();
+    }
+
+    static PollDirective resolvePollDirective(
+        boolean started,
+        boolean accessibilityConnected,
+        boolean interactive,
+        boolean keyguardLocked
+    ) {
+        if (!started) return PollDirective.STOPPED;
+        if (accessibilityConnected) return PollDirective.PAUSE_ACCESSIBILITY;
+        if (!interactive) return PollDirective.PAUSE_SCREEN_OFF;
+        if (keyguardLocked) return PollDirective.PAUSE_KEYGUARD;
+        return PollDirective.POLL_ACTIVE;
+    }
+
+    static void handleAccessibilityStateChange(
+        boolean started,
+        boolean accessibilityConnected,
+        boolean interactive,
+        boolean keyguardLocked,
+        PollScheduler scheduler
+    ) {
+        if (scheduler == null) return;
+        if (resolvePollDirective(started, accessibilityConnected, interactive, keyguardLocked) == PollDirective.POLL_ACTIVE) {
+            scheduler.postImmediate();
+        } else {
+            scheduler.cancelPending();
+        }
+    }
+
+    static void handleScreenStateChange(
+        boolean started,
+        boolean accessibilityConnected,
+        boolean interactive,
+        boolean keyguardLocked,
+        PollScheduler scheduler
+    ) {
+        if (scheduler == null) return;
+        if (resolvePollDirective(started, accessibilityConnected, interactive, keyguardLocked) == PollDirective.POLL_ACTIVE) {
+            scheduler.postImmediate();
+        } else {
+            scheduler.cancelPending();
+        }
+    }
+
     /** Pure event tracker isolated from Android framework dependencies for JVM unit testing. */
     static final class ForegroundTracker {
         static final int FOREGROUND_EVENT = 1; // UsageEvents.Event.MOVE_TO_FOREGROUND / ACTIVITY_RESUMED
@@ -33,13 +89,21 @@ final class UsageAppMonitor {
         private String lastClass = "";
         private long lastEventTimestampMs;
 
-        void reset() {
+        synchronized void reset() {
             lastPackage = "";
             lastClass = "";
             lastEventTimestampMs = 0L;
         }
 
-        void applyEvent(int eventType, String pkg, String cls, long timestampMs, boolean transientPkg) {
+        synchronized boolean resetIfClockMovedBackward(long nowMs) {
+            if (lastEventTimestampMs > 0L && nowMs < lastEventTimestampMs) {
+                reset();
+                return true;
+            }
+            return false;
+        }
+
+        synchronized void applyEvent(int eventType, String pkg, String cls, long timestampMs, boolean transientPkg) {
             if (eventType != FOREGROUND_EVENT) return;
             if (pkg == null || pkg.isEmpty() || transientPkg) return;
             if (timestampMs < lastEventTimestampMs) return;
@@ -48,76 +112,173 @@ final class UsageAppMonitor {
             lastEventTimestampMs = timestampMs;
         }
 
-        void seedFallback(String pkg, long timestampMs) {
+        synchronized void seedFallback(String pkg, long timestampMs) {
             if (!lastPackage.isEmpty() || pkg == null || pkg.isEmpty()) return;
             lastPackage = pkg;
             lastClass = "";
             lastEventTimestampMs = Math.max(0L, timestampMs);
         }
 
-        String currentPackage() {
+        synchronized String currentPackage() {
             return lastPackage;
         }
 
-        String currentClass() {
+        synchronized String currentClass() {
             return lastClass;
         }
 
-        long lastEventTimestampMs() {
+        synchronized long lastEventTimestampMs() {
             return lastEventTimestampMs;
         }
     }
 
+    static final class MonitorGate {
+        private boolean started = false;
+        private long generation = 0L;
+
+        synchronized long startSession() {
+            started = true;
+            return ++generation;
+        }
+
+        synchronized long stopSession() {
+            started = false;
+            return ++generation;
+        }
+
+        synchronized boolean isStarted() {
+            return started;
+        }
+
+        synchronized long currentGeneration() {
+            return generation;
+        }
+
+        synchronized boolean isActive(long gen) {
+            return started && generation == gen;
+        }
+
+        synchronized boolean dispatchIfActive(long gen, Runnable action) {
+            if (!started || generation != gen) return false;
+            if (action != null) action.run();
+            return true;
+        }
+    }
+
     private static final ForegroundTracker TRACKER = new ForegroundTracker();
+    private static final MonitorGate GATE = new MonitorGate();
     private static HandlerThread thread;
     private static Handler handler;
     private static Context appContext;
-    private static volatile boolean started;
     private static String lastBlockedPkg = "";
     private static long lastBlockedMono;
 
     private static final Runnable TICK = UsageAppMonitor::runTick;
 
+    private static final PollScheduler GATE_SCHEDULER = new PollScheduler() {
+        @Override
+        public void postImmediate() {
+            if (handler != null) {
+                handler.removeCallbacks(TICK);
+                handler.post(TICK);
+            }
+        }
+
+        @Override
+        public void cancelPending() {
+            if (handler != null) {
+                handler.removeCallbacks(TICK);
+            }
+        }
+    };
+
     private UsageAppMonitor() {}
 
-    static synchronized void start(Context context) {
+    static void start(Context context) {
         if (context == null) return;
-        appContext = context.getApplicationContext();
-        if (thread == null) {
-            thread = new HandlerThread("cat-focus-usage-monitor");
-            thread.start();
-            handler = new Handler(thread.getLooper());
+        synchronized (GATE) {
+            appContext = context.getApplicationContext();
+            if (thread == null) {
+                thread = new HandlerThread("cat-focus-usage-monitor");
+                thread.start();
+                handler = new Handler(thread.getLooper());
+            }
+            if (!GATE.isStarted()) {
+                GATE.startSession();
+                TRACKER.reset();
+                lastBlockedPkg = "";
+                lastBlockedMono = 0L;
+            }
+            handler.removeCallbacks(TICK);
+            if (resolvePollDirective(
+                true,
+                FocusAccessibilityService.connected(),
+                isScreenInteractive(appContext),
+                isKeyguardLocked(appContext)
+            ) == PollDirective.POLL_ACTIVE) {
+                handler.post(TICK);
+            }
         }
-        boolean wasStarted = started;
-        started = true;
-        if (!wasStarted) {
+    }
+
+    static void onAccessibilityStateChanged(boolean connected) {
+        synchronized (GATE) {
+            if (!GATE.isStarted() || appContext == null) return;
+            handleAccessibilityStateChange(
+                true,
+                connected,
+                isScreenInteractive(appContext),
+                isKeyguardLocked(appContext),
+                GATE_SCHEDULER
+            );
+        }
+    }
+
+    static void onScreenOff() {
+        synchronized (GATE) {
+            if (!GATE.isStarted()) return;
+            GATE_SCHEDULER.cancelPending();
+        }
+    }
+
+    static void onScreenActive() {
+        synchronized (GATE) {
+            if (!GATE.isStarted() || appContext == null) return;
+            handleScreenStateChange(
+                true,
+                FocusAccessibilityService.connected(),
+                isScreenInteractive(appContext),
+                isKeyguardLocked(appContext),
+                GATE_SCHEDULER
+            );
+        }
+    }
+
+    static void stop() {
+        synchronized (GATE) {
+            GATE.stopSession();
+            if (handler != null) {
+                handler.removeCallbacksAndMessages(null);
+                handler = null;
+            }
+            if (thread != null) {
+                thread.quitSafely();
+                thread = null;
+            }
+            appContext = null;
             TRACKER.reset();
             lastBlockedPkg = "";
             lastBlockedMono = 0L;
+            FocusBlockOverlay.dismiss();
         }
-        handler.removeCallbacks(TICK);
-        handler.post(TICK);
     }
 
-    static synchronized void stop() {
-        started = false;
-        if (handler != null) {
-            handler.removeCallbacksAndMessages(null);
+    private static void reschedule(long expectedGen, long delayMs) {
+        synchronized (GATE) {
+            if (!GATE.isActive(expectedGen) || handler == null) return;
+            handler.removeCallbacks(TICK);
+            handler.postDelayed(TICK, delayMs);
         }
-        TRACKER.reset();
-        lastBlockedPkg = "";
-        lastBlockedMono = 0L;
-        FocusBlockOverlay.dismiss();
-    }
-
-    private static void reschedule(long delayMs) {
-        Handler h;
-        synchronized (UsageAppMonitor.class) {
-            if (!started || handler == null) return;
-            h = handler;
-        }
-        h.removeCallbacks(TICK);
-        h.postDelayed(TICK, delayMs);
     }
 
     static String overlayCleanupAction(boolean interactiveUnlocked, boolean usageReady, boolean hasSession, boolean studyActive) {
@@ -129,32 +290,38 @@ final class UsageAppMonitor {
     }
 
     private static void runTick() {
-        if (!started) return;
-        Context app = appContext;
-        if (app == null) return;
+        final long tickGen;
+        final Context app;
+        synchronized (GATE) {
+            if (!GATE.isStarted() || appContext == null) return;
+            tickGen = GATE.currentGeneration();
+            app = appContext;
+        }
 
         // Accessibility handles instant blocking + navigation/anti-close + key filtering when connected.
-        if (FocusAccessibilityService.connected()) {
-            reschedule(IDLE_POLL_MS);
+        // Pause polling until onAccessibilityStateChanged(false) notifies us.
+        boolean interactive = isScreenInteractive(app);
+        boolean keyguardLocked = isKeyguardLocked(app);
+        PollDirective directive = resolvePollDirective(true, FocusAccessibilityService.connected(), interactive, keyguardLocked);
+        if (directive == PollDirective.PAUSE_ACCESSIBILITY) {
+            return;
+        }
+        if (directive == PollDirective.PAUSE_SCREEN_OFF || directive == PollDirective.PAUSE_KEYGUARD) {
+            GATE.dispatchIfActive(tickGen, FocusBlockOverlay::dismiss);
             return;
         }
 
-        boolean unlocked = isInteractiveUnlocked(app);
         boolean usageReady = AppUsageGuard.isReady(app);
-        String preCheck = overlayCleanupAction(unlocked, usageReady, true, true);
-        if ("dismiss".equals(preCheck)) {
-            FocusBlockOverlay.dismiss();
-            reschedule(IDLE_POLL_MS);
-            return;
-        }
+        String preCheck = overlayCleanupAction(true, usageReady, true, true);
         if ("keep".equals(preCheck)) {
-            reschedule(IDLE_POLL_MS);
+            reschedule(tickGen, IDLE_POLL_MS);
             return;
         }
 
         try {
             FocusControl control = new FocusControl(app);
             JSONObject observation = control.observeSessionState();
+            if (!GATE.isActive(tickGen)) return;
             String owner = observation.optString("owner");
             JSONObject session = ControlSession.from(observation);
             JSONObject protection = session == null ? null : session.optJSONObject("protection");
@@ -167,73 +334,81 @@ final class UsageAppMonitor {
                 && !protection.optBoolean("applicationsWithdrawn");
             String action = overlayCleanupAction(true, true, hasSession, studyActive);
             if (!"monitor".equals(action)) {
-                lastBlockedPkg = "";
-                if ("dismiss".equals(action)) {
-                    FocusBlockOverlay.dismiss();
-                } else {
-                    FocusBlockOverlay.dismissIfLockedOrBlocked();
-                }
-                reschedule(IDLE_POLL_MS);
+                GATE.dispatchIfActive(tickGen, () -> {
+                    lastBlockedPkg = "";
+                    if ("dismiss".equals(action)) {
+                        FocusBlockOverlay.dismiss();
+                    } else {
+                        FocusBlockOverlay.dismissIfLockedOrBlocked();
+                    }
+                });
+                reschedule(tickGen, IDLE_POLL_MS);
                 return;
             }
 
             pollForegroundPackage(app);
+            if (!GATE.isActive(tickGen)) return;
             String targetPkg = TRACKER.currentPackage();
             String targetCls = TRACKER.currentClass();
             if (app.getPackageName().equals(targetPkg)) {
-                lastBlockedPkg = "";
-                FocusBlockOverlay.showForSession(app, observation);
-                reschedule(ACTIVE_POLL_MS);
+                GATE.dispatchIfActive(tickGen, () -> {
+                    lastBlockedPkg = "";
+                    FocusBlockOverlay.showForSession(app, observation);
+                });
+                reschedule(tickGen, ACTIVE_POLL_MS);
                 return;
             }
             if (targetPkg.isEmpty() || !FocusProtection.shouldBlock(app, observation, targetPkg, targetCls)) {
-                if (!targetPkg.isEmpty() && !FocusProtection.isTransientOverlayPackage(app, targetPkg)) {
-                    if (FocusProtection.isWhitelistedExternalApp(app, observation, targetPkg) || FocusProtection.isInActiveCall(app)) {
-                        FocusBlockOverlay.onAllowedExternalForeground(targetPkg);
-                    } else {
-                        FocusBlockOverlay.dismiss();
+                GATE.dispatchIfActive(tickGen, () -> {
+                    if (!targetPkg.isEmpty() && !FocusProtection.isTransientOverlayPackage(app, targetPkg)) {
+                        if (FocusProtection.isWhitelistedExternalApp(app, observation, targetPkg) || FocusProtection.isInActiveCall(app)) {
+                            FocusBlockOverlay.onAllowedExternalForeground(targetPkg);
+                        } else {
+                            FocusBlockOverlay.dismiss();
+                        }
                     }
-                }
-                if (!targetPkg.equals(lastBlockedPkg)) {
-                    lastBlockedPkg = "";
-                }
-                reschedule(ACTIVE_POLL_MS);
+                    if (!targetPkg.equals(lastBlockedPkg)) {
+                        lastBlockedPkg = "";
+                    }
+                });
+                reschedule(tickGen, ACTIVE_POLL_MS);
                 return;
             }
 
             if (FocusBlockActivity.isVisible()) {
-                FocusBlockOverlay.dismiss();
-                reschedule(ACTIVE_POLL_MS);
+                GATE.dispatchIfActive(tickGen, FocusBlockOverlay::dismiss);
+                reschedule(tickGen, ACTIVE_POLL_MS);
                 return;
             }
 
-            lastBlockedPkg = targetPkg;
-            if (FocusBlockOverlay.canAttachOverlay(app)) {
-                FocusBlockOverlay.show(app, observation, targetPkg);
-                FocusProtection.executionSucceeded();
-                reschedule(ACTIVE_POLL_MS);
-                return;
-            }
-
-            long nowMono = SystemClock.elapsedRealtime();
-            if (nowMono - lastBlockedMono >= LAUNCH_DEBOUNCE_MS) {
-                lastBlockedMono = nowMono;
-                try {
-                    app.startActivity(
-                        new Intent(app, FocusBlockActivity.class)
-                            .putExtra(FocusBlockActivity.TARGET_PACKAGE, targetPkg)
-                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP
-                                | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_NO_ANIMATION)
-                    );
+            GATE.dispatchIfActive(tickGen, () -> {
+                lastBlockedPkg = targetPkg;
+                if (FocusBlockOverlay.canAttachOverlay(app)) {
+                    FocusBlockOverlay.show(app, observation, targetPkg);
                     FocusProtection.executionSucceeded();
-                } catch (RuntimeException error) {
-                    FocusProtection.executionFailed(error);
+                    return;
                 }
-            }
-            reschedule(ACTIVE_POLL_MS);
+
+                long nowMono = SystemClock.elapsedRealtime();
+                if (nowMono - lastBlockedMono >= LAUNCH_DEBOUNCE_MS) {
+                    lastBlockedMono = nowMono;
+                    try {
+                        app.startActivity(
+                            new Intent(app, FocusBlockActivity.class)
+                                .putExtra(FocusBlockActivity.TARGET_PACKAGE, targetPkg)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP
+                                    | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_NO_ANIMATION)
+                        );
+                        FocusProtection.executionSucceeded();
+                    } catch (RuntimeException error) {
+                        FocusProtection.executionFailed(error);
+                    }
+                }
+            });
+            reschedule(tickGen, ACTIVE_POLL_MS);
         } catch (Exception error) {
-            FocusProtection.executionFailed(error);
-            reschedule(IDLE_POLL_MS);
+            GATE.dispatchIfActive(tickGen, () -> FocusProtection.executionFailed(error));
+            reschedule(tickGen, IDLE_POLL_MS);
         }
     }
 
@@ -241,8 +416,10 @@ final class UsageAppMonitor {
         UsageStatsManager usm = (UsageStatsManager) app.getSystemService(Context.USAGE_STATS_SERVICE);
         if (usm == null) return;
         long now = System.currentTimeMillis();
+        TRACKER.resetIfClockMovedBackward(now);
         long prevTs = TRACKER.lastEventTimestampMs();
         long begin = prevTs > 0 ? Math.max(prevTs - 1000L, now - 10_000L) : now - 60_000L;
+        if (begin > now) begin = Math.max(0L, now - 60_000L);
         UsageEvents events = usm.queryEvents(begin, now);
         if (events != null) {
             UsageEvents.Event event = new UsageEvents.Event();
@@ -272,16 +449,21 @@ final class UsageAppMonitor {
                     }
                 }
                 if (!latestPkg.isEmpty()) {
-                    TRACKER.seedFallback(latestPkg, latestUsed);
+                    TRACKER.seedFallback(latestPkg, Math.min(latestUsed, now));
                 }
             }
         }
     }
 
-    private static boolean isInteractiveUnlocked(Context context) {
+    private static boolean isScreenInteractive(Context context) {
+        if (context == null) return false;
         PowerManager power = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
-        if (power != null && !power.isInteractive()) return false;
+        return power == null || power.isInteractive();
+    }
+
+    private static boolean isKeyguardLocked(Context context) {
+        if (context == null) return false;
         KeyguardManager keyguard = (KeyguardManager) context.getSystemService(Context.KEYGUARD_SERVICE);
-        return keyguard == null || !keyguard.isKeyguardLocked();
+        return keyguard != null && keyguard.isKeyguardLocked();
     }
 }

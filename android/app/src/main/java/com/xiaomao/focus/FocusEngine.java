@@ -233,8 +233,16 @@ final class FocusEngine {
             s.put("anchorMono", now);
             s.put("anchorEpoch", epoch);
             effects.scheduleFocus(s);
-        } else if (s.optString("state").equals("running") && now - s.optLong("anchorMono") >= 5000) {
-            checkpoint(s, now, epoch);
+        } else if (s.optString("state").equals("running")) {
+            long monoDelta = Math.max(0L, now - s.optLong("anchorMono"));
+            boolean wallClockJumped = Math.abs((epoch - s.optLong("anchorEpoch")) - monoDelta) >= 1_000L;
+            boolean reconcileAction = "reconcile".equals(action);
+            if (monoDelta >= 5000 || wallClockJumped || reconcileAction) {
+                checkpoint(s, now, epoch);
+            }
+            if ((wallClockJumped || reconcileAction) && "countdown".equals(s.optString("mode"))) {
+                effects.scheduleFocus(s);
+            }
         }
         store.write("active", s);
         effects.showFocus(s, elapsed(s, now));
