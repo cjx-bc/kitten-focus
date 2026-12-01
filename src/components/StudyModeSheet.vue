@@ -368,25 +368,64 @@ async function saveStudy(study: boolean) {
   })
 }
 
+const LIVE_POLLING_VIEWS = new Set<SheetView>(['permissions', 'permissionGuide', 'keepAliveGuide'])
+const needsLivePolling = computed(
+  () =>
+    props.open &&
+    (LIVE_POLLING_VIEWS.has(view.value) ||
+      pendingOptionalGrant.value !== null ||
+      pendingBatteryFeedback.value),
+)
+
 async function refresh() {
+  if (view.value === 'whitelist' && status.value !== null) return
   const request = ++revision
+  const currentView = view.value
+  const needDnd =
+    currentView === 'home' ||
+    currentView === 'quiet' ||
+    currentView === 'permissions' ||
+    currentView === 'permissionGuide' ||
+    pendingOptionalGrant.value === 'dnd' ||
+    quietSub.value.sound
+  const needNotif =
+    currentView === 'home' ||
+    currentView === 'quiet' ||
+    currentView === 'permissions' ||
+    currentView === 'permissionGuide' ||
+    pendingOptionalGrant.value === 'notificationListener' ||
+    quietSub.value.intercept
+  const needRecent =
+    currentView === 'permissions' || currentView === 'permissionGuide' || strictSub.value.hideRecents
+  const needLauncher =
+    currentView === 'permissions' || currentView === 'permissionGuide' || strictSub.value.hideLauncher
+  const needWallpaper =
+    currentView === 'strict' ||
+    currentView === 'wallpaperConsent' ||
+    currentView === 'permissions' ||
+    currentView === 'permissionGuide' ||
+    strictSub.value.wallpaper
+  const needKeepAlive =
+    currentView === 'permissions' || currentView === 'keepAliveGuide' || pendingBatteryFeedback.value
+  const needAdmin = currentView === 'strict'
+
   const [protRes, dndRes, notifRes, recentRes, launcherRes, wallpaperRes, sysRes, keepAliveRes, adminRes] = await Promise.allSettled([
     protectionDriver.status(),
-    dndDriver.read(),
-    notificationDriver.read(),
-    protectionDriver.recentTasks(),
-    protectionDriver.launcher(),
-    protectionDriver.wallpaper(),
-    permissionStatus(),
-    keepAliveDriver?.guide?.() ?? Promise.resolve(null),
-    deviceAdminDriver?.status?.() ?? Promise.resolve(null),
+    needDnd ? dndDriver.read() : Promise.resolve(null),
+    needNotif ? notificationDriver.read() : Promise.resolve(null),
+    needRecent ? protectionDriver.recentTasks() : Promise.resolve(null),
+    needLauncher ? protectionDriver.launcher() : Promise.resolve(null),
+    needWallpaper ? protectionDriver.wallpaper() : Promise.resolve(null),
+    needKeepAlive ? permissionStatus() : Promise.resolve(null),
+    needKeepAlive ? (keepAliveDriver?.guide?.() ?? Promise.resolve(null)) : Promise.resolve(null),
+    needAdmin ? (deviceAdminDriver?.status?.() ?? Promise.resolve(null)) : Promise.resolve(null),
   ])
   if (request !== revision) return
-  if (dndRes.status === 'fulfilled') dndStatus.value = dndRes.value
-  if (notifRes.status === 'fulfilled') notificationStatus.value = notifRes.value
-  if (recentRes.status === 'fulfilled') recentTasksStatus.value = recentRes.value
-  if (launcherRes.status === 'fulfilled') launcherStatus.value = launcherRes.value
-  if (wallpaperRes.status === 'fulfilled') wallpaperStatus.value = wallpaperRes.value
+  if (dndRes.status === 'fulfilled' && dndRes.value !== null) dndStatus.value = dndRes.value
+  if (notifRes.status === 'fulfilled' && notifRes.value !== null) notificationStatus.value = notifRes.value
+  if (recentRes.status === 'fulfilled' && recentRes.value !== null) recentTasksStatus.value = recentRes.value
+  if (launcherRes.status === 'fulfilled' && launcherRes.value !== null) launcherStatus.value = launcherRes.value
+  if (wallpaperRes.status === 'fulfilled' && wallpaperRes.value !== null) wallpaperStatus.value = wallpaperRes.value
   if (keepAliveRes.status === 'fulfilled' && keepAliveRes.value) keepAliveGuide.value = keepAliveRes.value
   if (adminRes.status === 'fulfilled' && adminRes.value) deviceAdminStatus.value = adminRes.value
   if (sysRes.status === 'fulfilled' && sysRes.value) {
@@ -440,11 +479,30 @@ function onFocusRefresh() {
   if (props.open) void refresh()
 }
 
+function syncPollingTimer() {
+  if (needsLivePolling.value) {
+    if (!timer) timer = setInterval(visibility, 2000)
+  } else if (timer) {
+    clearInterval(timer)
+    timer = undefined
+  }
+}
+
+watch(needsLivePolling, () => {
+  if (pollingActive) syncPollingTimer()
+})
+
+watch(view, (next, prev) => {
+  if (props.open && next !== prev && next !== 'whitelist') {
+    void refresh()
+  }
+})
+
 function startPolling() {
   if (pollingActive) return
   pollingActive = true
-  void refresh()
-  timer = setInterval(visibility, 2000)
+  if (view.value !== 'whitelist') void refresh()
+  syncPollingTimer()
   document.addEventListener('visibilitychange', visibility)
   window.addEventListener('focus', onFocusRefresh)
   window.addEventListener('protection-recovered', onFocusRefresh)

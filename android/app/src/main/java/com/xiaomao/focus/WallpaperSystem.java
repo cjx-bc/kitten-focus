@@ -8,6 +8,7 @@ interface WallpaperSystem {
     JSONObject current() throws Exception;
     String ownComponent();
     void openPicker(String component, String pickerToken) throws Exception;
+    default boolean isPickerAlive(String pickerToken) { return true; }
     String importOriginal(String uri, boolean lock) throws Exception;
     boolean sourceAvailable(String source);
     void restoreStatic(JSONObject original, String homeSource, String lockSource, boolean home, boolean lock) throws Exception;

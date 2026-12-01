@@ -895,9 +895,6 @@ export const useApp = defineStore('app', () => {
       )
     })
   }
-  function itemRecordsToday(id: string) {
-    return data.value.records.filter((r) => r.itemId === id && dateKey(r.startedAt) === dateKey())
-  }
   function dispose() {
     clearInterval(timerHandle)
     timerHandle = undefined
@@ -963,7 +960,6 @@ export const useApp = defineStore('app', () => {
     adjustCourse,
     deleteRecord,
     restore,
-    itemRecordsToday,
     dispose,
   }
 })

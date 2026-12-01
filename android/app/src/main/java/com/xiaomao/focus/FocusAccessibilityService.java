@@ -57,11 +57,23 @@ public class FocusAccessibilityService extends AccessibilityService {
         if (root != null && (root.getPackageName() == null || !pkg.contentEquals(root.getPackageName()))) { root.recycle(); return null; }
         return root;
     }
+    static final String TARGET_RECENTS = "recents";
+    static final String TARGET_ANTI_CLOSE = "anti_close";
+
+    static String pullbackReason(String target) {
+        if (TARGET_RECENTS.equals(target)) return "多任务切换";
+        if (TARGET_ANTI_CLOSE.equals(target)) return "高危设置页";
+        return "离开专注";
+    }
+
+    static boolean shouldPerformBackOnPullback(String target) {
+        return TARGET_RECENTS.equals(target) || TARGET_ANTI_CLOSE.equals(target);
+    }
+
     static boolean returnToFocus(Context context, String target) {
         FocusAccessibilityService service = instance;
         if (service == null || !running) return false;
-        String reason = "recents".equals(target) ? "多任务切换"
-            : ("anti_close".equals(target) ? "高危设置页" : "离开专注");
+        String reason = pullbackReason(target);
         try {
             JSONObject obs = new FocusControl(service).observeSessionState();
             FocusBlockOverlay.showGuardPullback(service, obs, reason);
@@ -69,7 +81,7 @@ public class FocusAccessibilityService extends AccessibilityService {
         cancelPullbackPulse();
         // Overview may be a SystemUI overlay. BACK closes that surface before raising
         // the existing activity; Home is handled by raising our existing task directly.
-        if ("recents".equals(target) || "anti_close".equals(target)) {
+        if (shouldPerformBackOnPullback(target)) {
             service.performGlobalAction(GLOBAL_ACTION_BACK);
         }
         service.startActivity(new Intent(service, MainActivity.class).putExtra("returnToFocus", true)
